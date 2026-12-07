@@ -25,10 +25,56 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run dist
-      - uses: actions/upload-artifact@v4
+      # One unzipped artifact per package (archive: false), so every download is named exactly
+      # <App>-<version>-<platform>-<architecture>.<ext>, never a wrapper zip like packages-<sha>.
+      - name: Upload Pipewired-*-linux-any.tar.gz
+        uses: actions/upload-artifact@v7
         with:
-          name: packages-${{ github.sha }}
-          path: dist/Pipewired-*
+          path: dist/Pipewired-*-linux-any.tar.gz
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload Pipewired-*-linux-any.zip
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/Pipewired-*-linux-any.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload Pipewired-*-linux-any.deb
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/Pipewired-*-linux-any.deb
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload Pipewired-*-linux-any.rpm
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/Pipewired-*-linux-any.rpm
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload Pipewired-*-linux-any.pkg.tar.zst
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/Pipewired-*-linux-any.pkg.tar.zst
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload Pipewired-*-linux-x86_64.AppImage
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/Pipewired-*-linux-x86_64.AppImage
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload Pipewired-*-linux-aarch64.AppImage
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/Pipewired-*-linux-aarch64.AppImage
+          archive: false
+          if-no-files-found: error
           retention-days: 30
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')
