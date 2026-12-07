@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="branding/logo.svg" alt="Pipewired – audio routing, made simple" width="560">
+</p>
+
 # Pipewired
 
 A friendly, dark-themed app for configuring **PipeWire** and **WirePlumber** — made for people who
