@@ -26,8 +26,12 @@ just want to change their sample rate or buffer size without learning how PipeWi
 
 ## Install
 
-The **AppImage** is a single self-contained file with Electron built in: download it,
-`chmod +x` it and run it. Nothing else to install.
+Two downloads are a single file you just `chmod +x` and run:
+
+- **`Pipewired-<ver>-linux-any.run`** (≈350 KB) — uses your system's Electron. Run
+  `./Pipewired-<ver>-linux-any.run --install` once to add it to your application menu
+  (`--uninstall` removes it again). It unpacks the app into `~/.cache/pipewired` on first start.
+- **The AppImage** — Electron built in, so nothing else to install (but a much bigger download).
 
 All other packages use your system's **Electron** instead of bundling one, so the download is tiny
 (≈100 KB of app plus packaging). Install Electron with your package manager (`pacman -S electron`,
@@ -37,6 +41,7 @@ Release files are named `<App>-<version>-<platform>-<architecture>.<ext>`:
 
 | File | For |
 |---|---|
+| `Pipewired-<ver>-linux-any.run` | Any distro, single file, uses the system's Electron (`--install` adds a menu entry) |
 | `Pipewired-<ver>-linux-any.pkg.tar.zst` | Arch, Manjaro, EndeavourOS (`sudo pacman -U …`) |
 | `Pipewired-<ver>-linux-any.deb` | Debian, Ubuntu, Mint (`sudo apt install ./…`) |
 | `Pipewired-<ver>-linux-any.rpm` | Fedora, openSUSE (`sudo dnf install ./…`) |

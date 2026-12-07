@@ -31,6 +31,13 @@ jobs:
       - run: npm run dist
       # One unzipped artifact per package (archive: false), so every download is named exactly
       # <App>-<version>-<platform>-<architecture>.<ext>, never a wrapper zip like packages-<sha>.
+      - name: Upload Pipewired-*-linux-any.run
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/Pipewired-*-linux-any.run
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
       - name: Upload Pipewired-*-linux-any.tar.gz
         uses: actions/upload-artifact@v7
         with:

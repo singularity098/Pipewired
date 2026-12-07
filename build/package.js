@@ -5,14 +5,15 @@
  *
  * The app itself is an app.asar (~100 KB) run by the system's Electron, so every package is
  * architecture-independent ("any") except the AppImage, which bundles its own Electron (and a
- * native AppImage runtime) so it works as a single self-contained file.
+ * native AppImage runtime). Two of them are a single self-contained file: the AppImage and the
+ * .run (a shell script with app.asar appended, run by the system's Electron).
  *
  * File names always follow <App>-<version>-<platform>-<architecture>.<ext>, e.g.
  *   Pipewired-0.1.0-linux-any.tar.gz
  *   Pipewired-0.1.0-linux-x86_64.AppImage
  *
  * Usage: node build/package.js [format ...]
- *   formats: tar.gz deb rpm pacman appimage   (default: all)
+ *   formats: run tar.gz deb rpm pacman appimage   (default: all)
  *
  * The AppImage bundles the Electron version pinned in package-lock.json; override it with
  * PIPEWIRED_ELECTRON_VERSION=<x.y.z>.
@@ -39,7 +40,7 @@ const DESCRIPTION =
   'applied, and a backup is taken first so it can be rolled back.';
 const MAINTAINER = 'Pipewired contributors <pipewired@users.noreply.github.com>';
 
-const ALL_FORMATS = ['tar.gz', 'deb', 'rpm', 'pacman', 'appimage'];
+const ALL_FORMATS = ['run', 'tar.gz', 'deb', 'rpm', 'pacman', 'appimage'];
 const APPIMAGE_ARCHES = ['x86_64', 'aarch64'];
 
 /** <App>-<version>-<platform>-<arch>.<ext> */
@@ -109,6 +110,44 @@ function installTree(root, asar) {
     copy(path.join(__dirname, 'icons', f), path.join(root, `usr/share/icons/hicolor/${size}/apps`, `${BIN}.png`), 0o644);
   }
   copy(path.join(ROOT, 'README.md'), path.join(root, 'usr/share/doc', BIN, 'README.md'), 0o644);
+}
+
+/* ---------- single file (.run) ---------- */
+
+/**
+ * One executable file: build/run-header.sh + build/pipewired.sh with app.asar appended. The header
+ * unpacks the archive once into ~/.cache/pipewired (Electron can't run it from inside the script)
+ * and sets PIPEWIRED_APP; pipewired.sh then finds Electron and starts it. The shell never reads
+ * past the final `exit`, so the binary payload is never parsed.
+ */
+function buildRun(asar) {
+  const payload = fs.readFileSync(asar);
+  const id = crypto.createHash('sha256').update(payload).digest('hex').slice(0, 12);
+  const icon = fs.readFileSync(path.join(__dirname, 'icons', '256x256.png')).toString('base64');
+  const desktop = fs
+    .readFileSync(path.join(__dirname, 'pipewired.desktop'), 'utf8')
+    .trimEnd()
+    .replace(/^Exec=.*$/m, 'Exec="$self" %U');
+  const launcher = fs.readFileSync(path.join(__dirname, 'pipewired.sh'), 'utf8').replace(/^#!.*\n/, '');
+  // OFFSET is zero-padded to a fixed width so filling it in doesn't move the payload.
+  const PLACEHOLDER = '0000000000';
+  let script =
+    fs
+      .readFileSync(path.join(__dirname, 'run-header.sh'), 'utf8')
+      .replaceAll('@VERSION@', VERSION)
+      .replace('@ID@', id)
+      .replace('@ICON@', icon.replace(/.{76}/g, '$&\n'))
+      .replace('@DESKTOP@', () => desktop)
+      .replace('@OFFSET@', PLACEHOLDER) +
+    launcher.trimEnd() +
+    '\nexit 1\n';
+  const offset = Buffer.byteLength(script) + 1; // tail -c +N counts from 1
+  script = script.replace(`offset=${PLACEHOLDER}`, `offset=${String(offset).padStart(PLACEHOLDER.length, '0')}`);
+  if (Buffer.byteLength(script) + 1 !== offset) throw new Error('launcher length changed');
+  const out = path.join(DIST, artifactName('any', 'run'));
+  fs.writeFileSync(out, Buffer.concat([Buffer.from(script), payload]));
+  fs.chmodSync(out, 0o755);
+  return out;
 }
 
 /* ---------- portable archives ---------- */
@@ -364,7 +403,7 @@ async function main() {
   rm(WORK);
   mkdirp(WORK);
   const asar = await buildAsar();
-  const builders = { 'tar.gz': buildTarGz, deb: buildDeb, rpm: buildRpm, pacman: buildPacman, appimage: buildAppImages };
+  const builders = { run: buildRun, 'tar.gz': buildTarGz, deb: buildDeb, rpm: buildRpm, pacman: buildPacman, appimage: buildAppImages };
   const outputs = [];
   for (const f of wanted) {
     const r = builders[f](asar);

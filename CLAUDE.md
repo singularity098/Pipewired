@@ -25,6 +25,12 @@ system's Electron, so the shipped app is a tiny `app.asar` plus a launcher scrip
 - `src/renderer/` — UI, vanilla ES modules + CSS, no build step.
 - `build/package.js` — produces release packages into `dist/`. The AppImage alone bundles Electron
   (version from package-lock.json); everything else uses the system Electron.
+  - The `.run` (`Pipewired-<ver>-linux-any.run`) is the owner's preferred single-file build, same
+    design as Fretbored's: `build/run-header.sh` + `build/pipewired.sh` with `app.asar` appended.
+    The header handles `--install`/`--uninstall` (menu entry + icon in `~/.local/share`), unpacks the
+    payload once to `~/.cache/pipewired/pipewired-<ver>-<hash>.asar` (`tail -c +offset`; the offset is
+    zero-padded so filling it in doesn't move the payload) and sets `PIPEWIRED_APP`; pipewired.sh then
+    finds Electron. The script must end in `exit` before the payload. No sidecar files.
 
 ## Rules
 - Only ever write inside the user's config dirs (`$XDG_CONFIG_HOME/pipewire`,
