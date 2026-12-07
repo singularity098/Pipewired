@@ -20,8 +20,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - uses: actions/cache@v4
+        with:
+          path: build/.cache
+          key: appimage-${{ hashFiles('package-lock.json') }}
       - name: Install packaging tools
-        run: sudo apt-get update && sudo apt-get install -y squashfs-tools rpm zstd zip
+        run: sudo apt-get update && sudo apt-get install -y squashfs-tools rpm zstd unzip
       - run: npm ci
       - run: npm test
       - run: npm run dist
@@ -31,13 +35,6 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           path: dist/Pipewired-*-linux-any.tar.gz
-          archive: false
-          if-no-files-found: error
-          retention-days: 30
-      - name: Upload Pipewired-*-linux-any.zip
-        uses: actions/upload-artifact@v7
-        with:
-          path: dist/Pipewired-*-linux-any.zip
           archive: false
           if-no-files-found: error
           retention-days: 30

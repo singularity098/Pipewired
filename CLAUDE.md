@@ -23,7 +23,8 @@ system's Electron, so the shipped app is a tiny `app.asar` plus a launcher scrip
     snapshots first, restores go through the same plan/apply path.
   - `system.js` — talks to `pw-metadata`, `pw-dump`, `systemctl --user`.
 - `src/renderer/` — UI, vanilla ES modules + CSS, no build step.
-- `build/package.js` — produces release packages into `dist/`.
+- `build/package.js` — produces release packages into `dist/`. The AppImage alone bundles Electron
+  (version from package-lock.json); everything else uses the system Electron.
 
 ## Rules
 - Only ever write inside the user's config dirs (`$XDG_CONFIG_HOME/pipewire`,
@@ -38,5 +39,5 @@ system's Electron, so the shipped app is a tiny `app.asar` plus a launcher scrip
 ## Commands
 - `npm test` — unit tests (node:test).
 - `npm start` — run with the dev Electron from devDependencies.
-- `npm run dist` — build all packages into `dist/` (needs `mksquashfs`, `rpmbuild`, `zstd`,
+- `npm run dist` — build all packages into `dist/` (needs `mksquashfs` + `unzip` + `curl` (AppImage downloads Electron), `rpmbuild`, `zstd`,
   `dpkg-deb` for the respective formats; missing tools skip that format with a warning).

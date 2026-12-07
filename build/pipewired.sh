@@ -22,7 +22,13 @@ for c in \
 done
 
 if [ -z "$app" ]; then
-    echo "pipewired: could not find app.asar next to $self" >&2
+    cat >&2 <<EOF
+pipewired: could not find app.asar next to $self
+
+This file is only the launcher; the app itself is resources/app.asar from the same archive.
+Either keep the extracted folder together and run ./pipewired from it, or run ./install.sh
+from it to install Pipewired properly. For a single self-contained file, use the AppImage.
+EOF
     exit 1
 fi
 

@@ -4,14 +4,18 @@
  * Builds release packages into dist/.
  *
  * The app itself is an app.asar (~100 KB) run by the system's Electron, so every package is
- * architecture-independent ("any") except the AppImage, whose runtime is a native binary.
+ * architecture-independent ("any") except the AppImage, which bundles its own Electron (and a
+ * native AppImage runtime) so it works as a single self-contained file.
  *
  * File names always follow <App>-<version>-<platform>-<architecture>.<ext>, e.g.
  *   Pipewired-0.1.0-linux-any.tar.gz
  *   Pipewired-0.1.0-linux-x86_64.AppImage
  *
  * Usage: node build/package.js [format ...]
- *   formats: tar.gz zip deb rpm pacman appimage   (default: all)
+ *   formats: tar.gz deb rpm pacman appimage   (default: all)
+ *
+ * The AppImage bundles the Electron version pinned in package-lock.json; override it with
+ * PIPEWIRED_ELECTRON_VERSION=<x.y.z>.
  */
 
 const fs = require('fs');
@@ -35,7 +39,7 @@ const DESCRIPTION =
   'applied, and a backup is taken first so it can be rolled back.';
 const MAINTAINER = 'Pipewired contributors <pipewired@users.noreply.github.com>';
 
-const ALL_FORMATS = ['tar.gz', 'zip', 'deb', 'rpm', 'pacman', 'appimage'];
+const ALL_FORMATS = ['tar.gz', 'deb', 'rpm', 'pacman', 'appimage'];
 const APPIMAGE_ARCHES = ['x86_64', 'aarch64'];
 
 /** <App>-<version>-<platform>-<arch>.<ext> */
@@ -127,15 +131,6 @@ function buildTarGz(asar) {
   const { dir, name } = portableDir(asar);
   const out = path.join(DIST, artifactName('any', 'tar.gz'));
   run('tar', ['--owner=0', '--group=0', '--numeric-owner', '-czf', out, '-C', path.dirname(dir), name]);
-  return out;
-}
-
-function buildZip(asar) {
-  if (!have('zip')) return skip('zip', 'zip');
-  const { dir, name } = portableDir(asar);
-  const out = path.join(DIST, artifactName('any', 'zip'));
-  rm(out);
-  run('zip', ['-qr9X', out, name], { cwd: path.dirname(dir) });
   return out;
 }
 
@@ -253,39 +248,102 @@ function buildPacman(asar) {
 
 /* ---------- AppImage ---------- */
 
+// AppImage arch -> Electron release arch
+const ELECTRON_ARCH = { x86_64: 'x64', aarch64: 'arm64' };
+
+function electronVersion() {
+  if (process.env.PIPEWIRED_ELECTRON_VERSION) return process.env.PIPEWIRED_ELECTRON_VERSION.replace(/^v/, '');
+  try {
+    return require(path.join(ROOT, 'package-lock.json')).packages['node_modules/electron'].version;
+  } catch {
+    return require(path.join(ROOT, 'node_modules/electron/package.json')).version;
+  }
+}
+
+function download(url, dest) {
+  mkdirp(path.dirname(dest));
+  const tmp = `${dest}.part`;
+  const r = spawnSync('curl', ['-fsSL', '--retry', '3', '-o', tmp, url], { stdio: 'inherit' });
+  if (r.status !== 0) {
+    rm(tmp);
+    return null;
+  }
+  fs.renameSync(tmp, dest);
+  return dest;
+}
+
 function fetchRuntime(arch) {
   const p = path.join(CACHE, `runtime-${arch}`);
   if (fs.existsSync(p) && fs.statSync(p).size > 100000) return p;
   if (!have('curl')) return null;
-  mkdirp(CACHE);
-  const url = `https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-${arch}`;
   log(`downloading AppImage runtime for ${arch}`);
-  const r = spawnSync('curl', ['-fsSL', '--retry', '3', '-o', p, url], { stdio: 'inherit' });
-  return r.status === 0 ? p : null;
+  return download(`https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-${arch}`, p);
+}
+
+/** Download (and checksum-verify) the official Electron zip for an AppImage arch. */
+function fetchElectron(version, arch) {
+  const file = `electron-v${version}-linux-${ELECTRON_ARCH[arch]}.zip`;
+  const p = path.join(CACHE, file);
+  const base = `https://github.com/electron/electron/releases/download/v${version}`;
+  const sums = path.join(CACHE, `electron-v${version}-SHASUMS256.txt`);
+  if (!fs.existsSync(sums) && !download(`${base}/SHASUMS256.txt`, sums)) return null;
+  const line = fs.readFileSync(sums, 'utf8').split('\n').find((l) => l.trim().endsWith(`*${file}`) || l.trim().endsWith(` ${file}`));
+  if (!line) throw new Error(`${file} is not listed in Electron ${version}'s SHASUMS256.txt`);
+  const want = line.split(/\s+/)[0];
+  const sha = (f) => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+  if (fs.existsSync(p) && sha(p) === want) return p;
+  log(`downloading Electron ${version} for ${arch}`);
+  if (!download(`${base}/${file}`, p)) return null;
+  if (sha(p) !== want) {
+    rm(p);
+    throw new Error(`checksum mismatch for ${file}`);
+  }
+  return p;
 }
 
 function buildAppImages(asar) {
   if (!have('mksquashfs')) return skip('appimage', 'mksquashfs');
+  if (!have('unzip')) return skip('appimage', 'unzip');
+  if (!have('curl')) return skip('appimage', 'curl');
+  const version = electronVersion();
   const outs = [];
-  const appdir = path.join(WORK, 'AppDir');
-  rm(appdir);
-  installTree(appdir, asar);
-  copy(path.join(__dirname, 'pipewired.sh'), path.join(appdir, 'AppRun'), 0o755);
-  copy(path.join(__dirname, 'pipewired.desktop'), path.join(appdir, `${BIN}.desktop`), 0o644);
-  copy(path.join(__dirname, 'icons', '256x256.png'), path.join(appdir, `${BIN}.png`), 0o644);
-  fs.symlinkSync(`${BIN}.png`, path.join(appdir, '.DirIcon'));
-  const sqfs = path.join(WORK, 'appimage.squashfs');
-  rm(sqfs);
-  run('mksquashfs', [appdir, sqfs, '-root-owned', '-noappend', '-comp', 'zstd', '-quiet', '-no-progress'], { stdio: ['ignore', 'ignore', 'inherit'] });
   for (const arch of APPIMAGE_ARCHES) {
     const runtime = fetchRuntime(arch);
     if (!runtime) {
       skip(`appimage (${arch})`, 'AppImage runtime download');
       continue;
     }
+    const electronZip = fetchElectron(version, arch);
+    if (!electronZip) {
+      skip(`appimage (${arch})`, 'Electron download');
+      continue;
+    }
+    const appdir = path.join(WORK, `AppDir-${arch}`);
+    rm(appdir);
+    installTree(appdir, asar);
+    // The bundled Electron runs the app from its own resources/ dir, renamed to `pipewired`.
+    rm(path.join(appdir, 'usr/bin', BIN));
+    rm(path.join(appdir, 'usr/lib', BIN, 'app.asar'));
+    const edir = path.join(appdir, 'usr/lib', BIN, 'electron');
+    mkdirp(edir);
+    run('unzip', ['-q', electronZip, '-d', edir]);
+    fs.renameSync(path.join(edir, 'electron'), path.join(edir, BIN));
+    rm(path.join(edir, 'resources', 'default_app.asar'));
+    rm(path.join(edir, 'chrome-sandbox')); // can't be setuid inside an AppImage; AppRun uses --no-sandbox
+    copy(asar, path.join(edir, 'resources', 'app.asar'), 0o644);
+    copy(path.join(__dirname, 'AppRun.sh'), path.join(appdir, 'AppRun'), 0o755);
+    copy(path.join(__dirname, 'pipewired.desktop'), path.join(appdir, `${BIN}.desktop`), 0o644);
+    copy(path.join(__dirname, 'icons', '256x256.png'), path.join(appdir, `${BIN}.png`), 0o644);
+    fs.symlinkSync(`${BIN}.png`, path.join(appdir, '.DirIcon'));
+    const sqfs = path.join(WORK, `appimage-${arch}.squashfs`);
+    rm(sqfs);
+    run('mksquashfs', [appdir, sqfs, '-root-owned', '-noappend', '-comp', 'zstd', '-quiet', '-no-progress'], { stdio: ['ignore', 'ignore', 'inherit'] });
+    rm(appdir);
     const out = path.join(DIST, artifactName(arch, 'AppImage'));
     fs.writeFileSync(out, Buffer.concat([fs.readFileSync(runtime), fs.readFileSync(sqfs)]));
     fs.chmodSync(out, 0o755);
+    rm(sqfs);
+    log(`${path.basename(out)} bundles Electron ${version}`);
     outs.push(out);
   }
   return outs;
@@ -306,7 +364,7 @@ async function main() {
   rm(WORK);
   mkdirp(WORK);
   const asar = await buildAsar();
-  const builders = { 'tar.gz': buildTarGz, zip: buildZip, deb: buildDeb, rpm: buildRpm, pacman: buildPacman, appimage: buildAppImages };
+  const builders = { 'tar.gz': buildTarGz, deb: buildDeb, rpm: buildRpm, pacman: buildPacman, appimage: buildAppImages };
   const outputs = [];
   for (const f of wanted) {
     const r = builders[f](asar);

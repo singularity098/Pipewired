@@ -26,7 +26,10 @@ just want to change their sample rate or buffer size without learning how PipeWi
 
 ## Install
 
-Pipewired uses your system's **Electron** instead of bundling one, so the download is tiny
+The **AppImage** is a single self-contained file with Electron built in: download it,
+`chmod +x` it and run it. Nothing else to install.
+
+All other packages use your system's **Electron** instead of bundling one, so the download is tiny
 (≈100 KB of app plus packaging). Install Electron with your package manager (`pacman -S electron`,
 `apk add electron`, or `npm install -g electron` where your distro doesn't package it).
 
@@ -37,12 +40,13 @@ Release files are named `<App>-<version>-<platform>-<architecture>.<ext>`:
 | `Pipewired-<ver>-linux-any.pkg.tar.zst` | Arch, Manjaro, EndeavourOS (`sudo pacman -U …`) |
 | `Pipewired-<ver>-linux-any.deb` | Debian, Ubuntu, Mint (`sudo apt install ./…`) |
 | `Pipewired-<ver>-linux-any.rpm` | Fedora, openSUSE (`sudo dnf install ./…`) |
-| `Pipewired-<ver>-linux-x86_64.AppImage` / `-aarch64.AppImage` | Any distro, no install |
-| `Pipewired-<ver>-linux-any.tar.gz` / `.zip` | Portable; run `./pipewired` or `./install.sh` |
+| `Pipewired-<ver>-linux-x86_64.AppImage` / `-aarch64.AppImage` | Any distro, single file, Electron included |
+| `Pipewired-<ver>-linux-any.tar.gz` | Portable folder; run `./pipewired` from it or `./install.sh` (the `pipewired` script needs the `resources/` folder next to it) |
 
-The app is architecture-independent (`any`); only the AppImage runtime is architecture-specific.
+The app is architecture-independent (`any`); only the AppImage (native runtime + bundled Electron)
+is architecture-specific.
 
-The program is started with `pipewired`. It finds Electron via `$PIPEWIRED_ELECTRON`, `electron` on
+Outside the AppImage, the program is started with `pipewired`. It finds Electron via `$PIPEWIRED_ELECTRON`, `electron` on
 your `PATH`, versioned binaries such as `electron33`, or common install locations.
 
 ## Development
@@ -51,7 +55,7 @@ your `PATH`, versioned binaries such as `electron33`, or common install location
 npm install      # dev Electron + asar packer
 npm start        # run the app
 npm test         # unit tests
-npm run dist     # build packages into dist/ (needs zip, dpkg-deb, rpmbuild, zstd, mksquashfs)
+npm run dist     # build packages into dist/ (needs dpkg-deb, rpmbuild, zstd, mksquashfs, unzip, curl)
 ```
 
 `npm run dist -- deb appimage` builds only the listed formats. Missing tools skip their format.
