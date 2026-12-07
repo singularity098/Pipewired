@@ -1,7 +1,8 @@
-name: Release
+name: Build packages
 
 on:
   push:
+    branches: [main]
     tags: ['v*']
   workflow_dispatch:
 
@@ -26,8 +27,9 @@ jobs:
       - run: npm run dist
       - uses: actions/upload-artifact@v4
         with:
-          name: packages
+          name: packages-${{ github.sha }}
           path: dist/Pipewired-*
+          retention-days: 30
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
