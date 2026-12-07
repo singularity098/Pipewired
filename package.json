@@ -1,0 +1,19 @@
+{
+  "name": "pipewired",
+  "productName": "Pipewired",
+  "version": "0.1.0",
+  "description": "A friendly, dark-themed configurator for PipeWire and WirePlumber",
+  "main": "src/main/main.js",
+  "license": "MIT",
+  "author": "Pipewired contributors",
+  "homepage": "https://github.com/singularity098/pipewired",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "dist": "node build/package.js"
+  },
+  "devDependencies": {
+    "@electron/asar": "^4.0.0",
+    "electron": "^39.0.0"
+  }
+}

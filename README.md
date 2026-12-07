@@ -1,0 +1,63 @@
+# Pipewired
+
+A friendly, dark-themed app for configuring **PipeWire** and **WirePlumber** — made for people who
+just want to change their sample rate or buffer size without learning how PipeWire's config files work.
+
+- **Simple:** pick a sample rate, drag the buffer-size slider (latency in ms is shown live), press
+  **Review & apply**. Pipewired writes the config and restarts PipeWire for you.
+- **Shows every change first:** an itemized list (`Buffer size: 1024 → 256 samples`, which file,
+  edited in place or new) plus the exact line diff, before anything is written.
+- **Never mangles your files:** edits are format-preserving — comments, alignment and everything else
+  in a file stay byte-for-byte the same. If you already set a value in your own file, Pipewired edits
+  it there; if a value is only commented out (`#default.clock.rate = 48000`), it's uncommented in place.
+  Otherwise Pipewired uses its own drop-in (`pipewire.conf.d/99-pipewired.conf`). System files under
+  `/usr/share` and `/etc` are never touched.
+- **Backups and rollback:** every apply snapshots `~/.config/pipewire` and `~/.config/wireplumber`
+  first. Restore any snapshot from the Backups page (or hit **Undo** right after applying) —
+  restores are reviewed the same way.
+- **Tweaks & fixes:** one-click fixes for popping when sound starts (no device suspend), crackling
+  (ALSA headroom), and Bluetooth headset behaviour (WirePlumber 0.5+).
+- **Config file editor:** browse all PipeWire/WirePlumber config files, view system files, and edit
+  your own with syntax highlighting and live syntax checking.
+
+## Install
+
+Pipewired uses your system's **Electron** instead of bundling one, so the download is tiny
+(≈100 KB of app plus packaging). Install Electron with your package manager (`pacman -S electron`,
+`apk add electron`, or `npm install -g electron` where your distro doesn't package it).
+
+Release files are named `<App>-<version>-<platform>-<architecture>.<ext>`:
+
+| File | For |
+|---|---|
+| `Pipewired-<ver>-linux-any.pkg.tar.zst` | Arch, Manjaro, EndeavourOS (`sudo pacman -U …`) |
+| `Pipewired-<ver>-linux-any.deb` | Debian, Ubuntu, Mint (`sudo apt install ./…`) |
+| `Pipewired-<ver>-linux-any.rpm` | Fedora, openSUSE (`sudo dnf install ./…`) |
+| `Pipewired-<ver>-linux-x86_64.AppImage` / `-aarch64.AppImage` | Any distro, no install |
+| `Pipewired-<ver>-linux-any.tar.gz` / `.zip` | Portable; run `./pipewired` or `./install.sh` |
+
+The app is architecture-independent (`any`); only the AppImage runtime is architecture-specific.
+
+The program is started with `pipewired`. It finds Electron via `$PIPEWIRED_ELECTRON`, `electron` on
+your `PATH`, versioned binaries such as `electron33`, or common install locations.
+
+## Development
+
+```sh
+npm install      # dev Electron + asar packer
+npm start        # run the app
+npm test         # unit tests
+npm run dist     # build packages into dist/ (needs zip, dpkg-deb, rpmbuild, zstd, mksquashfs)
+```
+
+`npm run dist -- deb appimage` builds only the listed formats. Missing tools skip their format.
+
+## Where things live
+
+| What | Where |
+|---|---|
+| Your PipeWire config | `~/.config/pipewire/` |
+| Your WirePlumber config | `~/.config/wireplumber/` |
+| Pipewired's settings drop-ins | `…/pipewire.conf.d/99-pipewired.conf`, `…/wireplumber.conf.d/99-pipewired.conf` |
+| Tweak files | `~/.config/wireplumber/wireplumber.conf.d/90-pipewired-*.conf` |
+| Backups | `~/.local/share/pipewired/backups/` |

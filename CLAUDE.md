@@ -1,0 +1,42 @@
+# CLAUDE.md
+
+## Git workflow
+- **Commit and push directly to `main`.** Don't create feature branches or open pull requests unless the owner asks for one.
+- Claude Code setups (the web version especially) may create their own working branch for the session. Even then, don't use that branch: commit on `main` and push `main`
+  (`git push origin HEAD:main`). Don't push the session branch.
+- This is a solo project: branches and PRs add very little here and create unwanted overhead.
+
+## Project overview
+Pipewired is a dark-themed Electron GUI for configuring PipeWire and WirePlumber, aimed at
+users who barely know how PipeWire works. Electron is **not bundled**: packages depend on the
+system's Electron, so the shipped app is a tiny `app.asar` plus a launcher script.
+
+- `src/main/` — Electron main process (CommonJS, Node only, no runtime npm dependencies)
+  - `spa-json.js` — format-preserving parser/editor for PipeWire's SPA-JSON config syntax.
+    Edits must never reformat or drop comments in the rest of a file.
+  - `config.js` — locates config files (system + user, main + `*.conf.d` drop-ins) and
+    resolves effective values in PipeWire's override order.
+  - `settings.js` — the user-facing settings and tweaks catalogue.
+  - `planner.js` — turns requested changes into an itemized plan of file writes; nothing is
+    written without a plan the user reviewed.
+  - `backups.js` — snapshots of `~/.config/pipewire` and `~/.config/wireplumber`; every apply
+    snapshots first, restores go through the same plan/apply path.
+  - `system.js` — talks to `pw-metadata`, `pw-dump`, `systemctl --user`.
+- `src/renderer/` — UI, vanilla ES modules + CSS, no build step.
+- `build/package.js` — produces release packages into `dist/`.
+
+## Rules
+- Only ever write inside the user's config dirs (`$XDG_CONFIG_HOME/pipewire`,
+  `$XDG_CONFIG_HOME/wireplumber`) and Pipewired's data dir. System files are read-only.
+- Package filenames must follow `<App>-<version>-<platform>-<architecture>.<ext>`, e.g.
+  `Pipewired-0.1.0-linux-any.tar.gz`, `Pipewired-0.1.0-linux-x86_64.AppImage`. This applies to
+  every archive and package type (zip, tar.gz, deb, rpm, pkg.tar.zst, AppImage, apk, ...).
+  Arch-independent packages use `any`.
+- The executable is the lowercase app name: `pipewired`.
+- Keep compatibility with older system Electron versions (no APIs newer than Electron ~25).
+
+## Commands
+- `npm test` — unit tests (node:test).
+- `npm start` — run with the dev Electron from devDependencies.
+- `npm run dist` — build all packages into `dist/` (needs `mksquashfs`, `rpmbuild`, `zstd`,
+  `dpkg-deb` for the respective formats; missing tools skip that format with a warning).

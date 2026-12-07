@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Pipewired
+GenericName=Audio Settings
+Comment=Configure PipeWire and WirePlumber: sample rate, buffer size and common fixes
+Exec=pipewired %U
+Icon=pipewired
+Terminal=false
+Categories=AudioVideo;Audio;Settings;
+Keywords=pipewire;wireplumber;audio;sound;latency;buffer;quantum;sample rate;bluetooth;
+StartupWMClass=Pipewired
