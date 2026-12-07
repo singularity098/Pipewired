@@ -31,12 +31,15 @@ system's Electron, so the shipped app is a tiny `app.asar` plus a launcher scrip
     payload once to `~/.cache/pipewired/pipewired-<ver>-<hash>.asar` (`tail -c +offset`; the offset is
     zero-padded so filling it in doesn't move the payload) and sets `PIPEWIRED_APP`; pipewired.sh then
     finds Electron. The script must end in `exit` before the payload. No sidecar files.
+    CI uploads it like Fretbored: a zipped artifact `Pipewired-<ver>-linux-any` containing just
+    `pipewired`; releases keep the `.run` name. The old tar.gz (launcher + `resources/app.asar`
+    sidecar, install.sh) was removed at the owner's request — don't bring back a sidecar layout.
 
 ## Rules
 - Only ever write inside the user's config dirs (`$XDG_CONFIG_HOME/pipewire`,
   `$XDG_CONFIG_HOME/wireplumber`) and Pipewired's data dir. System files are read-only.
 - Package filenames must follow `<App>-<version>-<platform>-<architecture>.<ext>`, e.g.
-  `Pipewired-0.1.0-linux-any.tar.gz`, `Pipewired-0.1.0-linux-x86_64.AppImage`. This applies to
+  `Pipewired-0.1.0-linux-any.run`, `Pipewired-0.1.0-linux-x86_64.AppImage`. This applies to
   every archive and package type (zip, tar.gz, deb, rpm, pkg.tar.zst, AppImage, apk, ...).
   Arch-independent packages use `any`.
 - The executable is the lowercase app name: `pipewired`.

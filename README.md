@@ -28,9 +28,11 @@ just want to change their sample rate or buffer size without learning how PipeWi
 
 Two downloads are a single file you just `chmod +x` and run:
 
-- **`Pipewired-<ver>-linux-any.run`** (≈350 KB) — uses your system's Electron. Run
-  `./Pipewired-<ver>-linux-any.run --install` once to add it to your application menu
+- **`Pipewired-<ver>-linux-any`** (zip, ≈350 KB) — holds one file, `pipewired`, which needs
+  nothing next to it and uses your system's Electron. `chmod +x pipewired` (zips drop the
+  executable bit) and run `./pipewired`; `./pipewired --install` adds it to your application menu
   (`--uninstall` removes it again). It unpacks the app into `~/.cache/pipewired` on first start.
+  Release pages carry the same file as `Pipewired-<ver>-linux-any.run`.
 - **The AppImage** — Electron built in, so nothing else to install (but a much bigger download).
 
 All other packages use your system's **Electron** instead of bundling one, so the download is tiny
@@ -41,12 +43,11 @@ Release files are named `<App>-<version>-<platform>-<architecture>.<ext>`:
 
 | File | For |
 |---|---|
-| `Pipewired-<ver>-linux-any.run` | Any distro, single file, uses the system's Electron (`--install` adds a menu entry) |
+| `Pipewired-<ver>-linux-any` (zip → `pipewired`) / `.run` | Any distro, single file, uses the system's Electron (`--install` adds a menu entry) |
 | `Pipewired-<ver>-linux-any.pkg.tar.zst` | Arch, Manjaro, EndeavourOS (`sudo pacman -U …`) |
 | `Pipewired-<ver>-linux-any.deb` | Debian, Ubuntu, Mint (`sudo apt install ./…`) |
 | `Pipewired-<ver>-linux-any.rpm` | Fedora, openSUSE (`sudo dnf install ./…`) |
 | `Pipewired-<ver>-linux-x86_64.AppImage` / `-aarch64.AppImage` | Any distro, single file, Electron included |
-| `Pipewired-<ver>-linux-any.tar.gz` | Portable folder; run `./pipewired` from it or `./install.sh` (the `pipewired` script needs the `resources/` folder next to it) |
 
 The app is architecture-independent (`any`); only the AppImage (native runtime + bundled Electron)
 is architecture-specific.

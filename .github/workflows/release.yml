@@ -29,22 +29,24 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run dist
-      # One unzipped artifact per package (archive: false), so every download is named exactly
-      # <App>-<version>-<platform>-<architecture>.<ext>, never a wrapper zip like packages-<sha>.
-      - name: Upload Pipewired-*-linux-any.run
+      # Like Fretbored: the single-file build is a zipped artifact Pipewired-<version>-linux-any
+      # holding one self-contained file, plain `pipewired` (the zip's name carries the version).
+      # A zip drops the executable bit: chmod +x it. Releases keep the versioned .run name.
+      - name: Collect the single-file build
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          mkdir out-single
+          cp "dist/Pipewired-${VERSION}-linux-any.run" out-single/pipewired
+          echo "SINGLE=Pipewired-${VERSION}-linux-any" >> "$GITHUB_ENV"
+      - name: Upload Pipewired-*-linux-any (zip with pipewired inside)
         uses: actions/upload-artifact@v7
         with:
-          path: dist/Pipewired-*-linux-any.run
-          archive: false
+          name: ${{ env.SINGLE }}
+          path: out-single/pipewired
           if-no-files-found: error
           retention-days: 30
-      - name: Upload Pipewired-*-linux-any.tar.gz
-        uses: actions/upload-artifact@v7
-        with:
-          path: dist/Pipewired-*-linux-any.tar.gz
-          archive: false
-          if-no-files-found: error
-          retention-days: 30
+      # The other packages are one unzipped artifact each (archive: false), so every download is named
+      # exactly <App>-<version>-<platform>-<architecture>.<ext>, never a wrapper zip like packages-<sha>.
       - name: Upload Pipewired-*-linux-any.deb
         uses: actions/upload-artifact@v7
         with:

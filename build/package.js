@@ -9,11 +9,11 @@
  * .run (a shell script with app.asar appended, run by the system's Electron).
  *
  * File names always follow <App>-<version>-<platform>-<architecture>.<ext>, e.g.
- *   Pipewired-0.1.0-linux-any.tar.gz
+ *   Pipewired-0.1.0-linux-any.run
  *   Pipewired-0.1.0-linux-x86_64.AppImage
  *
  * Usage: node build/package.js [format ...]
- *   formats: run tar.gz deb rpm pacman appimage   (default: all)
+ *   formats: run deb rpm pacman appimage   (default: all)
  *
  * The AppImage bundles the Electron version pinned in package-lock.json; override it with
  * PIPEWIRED_ELECTRON_VERSION=<x.y.z>.
@@ -40,7 +40,7 @@ const DESCRIPTION =
   'applied, and a backup is taken first so it can be rolled back.';
 const MAINTAINER = 'Pipewired contributors <pipewired@users.noreply.github.com>';
 
-const ALL_FORMATS = ['run', 'tar.gz', 'deb', 'rpm', 'pacman', 'appimage'];
+const ALL_FORMATS = ['run', 'deb', 'rpm', 'pacman', 'appimage'];
 const APPIMAGE_ARCHES = ['x86_64', 'aarch64'];
 
 /** <App>-<version>-<platform>-<arch>.<ext> */
@@ -147,29 +147,6 @@ function buildRun(asar) {
   const out = path.join(DIST, artifactName('any', 'run'));
   fs.writeFileSync(out, Buffer.concat([Buffer.from(script), payload]));
   fs.chmodSync(out, 0o755);
-  return out;
-}
-
-/* ---------- portable archives ---------- */
-
-function portableDir(asar) {
-  const name = `${APP}-${VERSION}-${PLATFORM}-any`;
-  const dir = path.join(WORK, 'portable', name);
-  rm(path.dirname(dir));
-  mkdirp(dir);
-  copy(path.join(__dirname, 'pipewired.sh'), path.join(dir, BIN), 0o755);
-  copy(asar, path.join(dir, 'resources', 'app.asar'), 0o644);
-  copy(path.join(__dirname, 'pipewired.desktop'), path.join(dir, `${BIN}.desktop`), 0o644);
-  copy(path.join(__dirname, 'icons', '256x256.png'), path.join(dir, `${BIN}.png`), 0o644);
-  copy(path.join(__dirname, 'install.sh'), path.join(dir, 'install.sh'), 0o755);
-  copy(path.join(ROOT, 'README.md'), path.join(dir, 'README.md'), 0o644);
-  return { dir, name };
-}
-
-function buildTarGz(asar) {
-  const { dir, name } = portableDir(asar);
-  const out = path.join(DIST, artifactName('any', 'tar.gz'));
-  run('tar', ['--owner=0', '--group=0', '--numeric-owner', '-czf', out, '-C', path.dirname(dir), name]);
   return out;
 }
 
@@ -403,7 +380,7 @@ async function main() {
   rm(WORK);
   mkdirp(WORK);
   const asar = await buildAsar();
-  const builders = { run: buildRun, 'tar.gz': buildTarGz, deb: buildDeb, rpm: buildRpm, pacman: buildPacman, appimage: buildAppImages };
+  const builders = { run: buildRun, deb: buildDeb, rpm: buildRpm, pacman: buildPacman, appimage: buildAppImages };
   const outputs = [];
   for (const f of wanted) {
     const r = builders[f](asar);

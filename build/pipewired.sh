@@ -12,7 +12,6 @@ here=$(dirname "$self")
 app=""
 for c in \
     "${PIPEWIRED_APP:-}" \
-    "$here/resources/app.asar" \
     "${APPDIR:+$APPDIR/usr/lib/pipewired/app.asar}" \
     "$here/../lib/pipewired/app.asar" \
     "$here/../share/pipewired/app.asar" \
@@ -25,9 +24,9 @@ if [ -z "$app" ]; then
     cat >&2 <<EOF
 pipewired: could not find app.asar next to $self
 
-This file is only the launcher; the app itself is resources/app.asar from the same archive.
-Either keep the extracted folder together and run ./pipewired from it, or run ./install.sh
-from it to install Pipewired properly. For a single self-contained file, use the AppImage.
+This launcher belongs to an installed package (deb, rpm or pacman), which puts the app in
+/usr/lib/pipewired. For a single self-contained file, download Pipewired-<version>-linux-any
+(the file `pipewired` inside needs nothing else) or the AppImage.
 EOF
     exit 1
 fi
