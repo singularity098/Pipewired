@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Pipewired – pipe-section">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1c1f2e"/><stop offset="1" stop-color="#0d0f17"/></linearGradient>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8b5cf6"/><stop offset=".55" stop-color="#6366f1"/><stop offset="1" stop-color="#22d3ee"/></linearGradient>
+    <linearGradient id="gv" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset=".5" stop-color="#6366f1"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient>
+    <linearGradient id="gh" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8b5cf6"/><stop offset=".55" stop-color="#6366f1"/><stop offset="1" stop-color="#22d3ee"/></linearGradient>
+    <linearGradient id="metal" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a4160"/><stop offset=".5" stop-color="#232838"/><stop offset="1" stop-color="#171b28"/></linearGradient>
+    <linearGradient id="tube" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a5278"/><stop offset=".35" stop-color="#2a3048"/><stop offset="1" stop-color="#141824"/></linearGradient>
+    <radialGradient id="glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#6366f1" stop-opacity=".55"/><stop offset="1" stop-color="#6366f1" stop-opacity="0"/></radialGradient>
+    <radialGradient id="glowc" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#22d3ee" stop-opacity=".5"/><stop offset="1" stop-color="#22d3ee" stop-opacity="0"/></radialGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="5"/></filter>
+    <filter id="soft2" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="2.2"/></filter>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#bg)"/>
+  <rect x="8.5" y="8.5" width="239" height="239" rx="55.5" fill="none" stroke="#fff" stroke-opacity=".08"/>
+<circle cx="128" cy="128" r="100" fill="url(#glow)"/><circle cx="128" cy="128" r="88" fill="url(#metal)" stroke="#fff" stroke-opacity=".12" stroke-width="2"/><circle cx="128" cy="128" r="72" fill="#07080c" stroke="#000" stroke-width="3"/><clipPath id="cp"><circle cx="128" cy="128" r="70"/></clipPath><g clip-path="url(#cp)"><path d="M50 110C70 92 86 92 106 110S142 128 162 110S198 92 218 110" fill="none" stroke="#8b5cf6" stroke-width="6" stroke-linecap="round" opacity="0.35"/><path d="M50 128C70 114 86 114 106 128S142 142 162 128S198 114 218 128" fill="none" stroke="#6366f1" stroke-width="5" stroke-linecap="round" opacity="0.6"/><path d="M50 146C70 136 86 136 106 146S142 156 162 146S198 136 218 146" fill="none" stroke="#22d3ee" stroke-width="4.5" stroke-linecap="round" opacity="1"/></g><circle cx="128" cy="128" r="72" fill="none" stroke="url(#g)" stroke-width="3" opacity=".8"/><circle cx="197.28" cy="168" r="3" fill="#7f879c"/><circle cx="128" cy="208" r="3" fill="#7f879c"/><circle cx="58.72" cy="168" r="3" fill="#7f879c"/><circle cx="58.72" cy="88" r="3" fill="#7f879c"/><circle cx="128" cy="48" r="3" fill="#7f879c"/><circle cx="197.28" cy="88" r="3" fill="#7f879c"/><path d="M70 92a70 70 0 0 1 60-34" fill="none" stroke="#fff" stroke-opacity=".25" stroke-width="3" stroke-linecap="round"/>
+</svg>
