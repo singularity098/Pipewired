@@ -112,6 +112,12 @@ const SETTINGS = [
 const HEADER = (what) =>
   `# Managed by Pipewired: ${what}\n# Remove this file (or turn the option off in Pipewired) to undo.\n\n`;
 
+/*
+ * A tweak is either one drop-in ({ app, file, content }) or several files ({ files: [...] }).
+ * `app` is 'pipewire', 'wireplumber' or 'systemd' (~/.config/systemd/user, see
+ * config.isManagedSystemdPath). `units` lists systemd services a tweak adds, so restarting
+ * PipeWire can stop them after the tweak is turned off.
+ */
 const TWEAKS = [
   {
     id: 'noSuspend',
@@ -174,6 +180,66 @@ monitor.bluez.rules = [
 ]
 `,
   },
+  {
+    id: 'hdmiKeepAlive',
+    requires: 'wireplumber-conf',
+    label: 'Stop the receiver or TV cutting off the first sound (HDMI/DisplayPort)',
+    help: 'For sound going over HDMI or DisplayPort into a receiver, soundbar or TV that misses the start of sounds after a quiet spell. Adds a small background service that keeps a silent stream playing, plus inaudible noise, so the receiver never loses the signal. Starts automatically with PipeWire.',
+    note: 'Also adds a systemd user service in ~/.config/systemd/user that starts with PipeWire.',
+    files: [
+      {
+        app: 'wireplumber',
+        file: 'wireplumber.conf.d/90-pipewired-hdmi-keepalive.conf',
+        content:
+          `# Managed by Pipewired: keep HDMI/DisplayPort receivers locked on to the signal.\n` +
+          `# Part of a tweak that also adds pipewired-hdmi-keepalive.service; turn the option off in\n` +
+          `# Pipewired to remove all of it.\n\n` +
+          `monitor.alsa.rules = [
+    {
+        matches = [
+            { node.name = "~alsa_output.*hdmi*" }
+        ]
+        actions = {
+            update-props = {
+                session.suspend-timeout-seconds = 0
+                node.pause-on-idle = false
+                # Inaudible noise instead of digital silence, so the receiver sees a signal.
+                dither.noise = 2
+            }
+        }
+    }
+]
+`,
+      },
+      {
+        app: 'systemd',
+        file: 'pipewired-hdmi-keepalive.service',
+        content:
+          `# Managed by Pipewired. Turn the HDMI option off in Pipewired to remove this.\n` +
+          `# Plays silence to the default output so HDMI/DisplayPort receivers never lose the signal.\n` +
+          `[Unit]
+Description=Pipewired: keep the HDMI/DisplayPort audio link alive
+After=pipewire.service wireplumber.service
+PartOf=pipewire.service
+
+[Service]
+ExecStart=/bin/sh -c "exec pw-cat --playback --raw --format=s16 --rate=48000 --channels=2 -P '{ node.name = pipewired-hdmi-keepalive }' - < /dev/zero"
+Restart=always
+RestartSec=2
+`,
+      },
+      {
+        app: 'systemd',
+        file: 'pipewire.service.d/pipewired-hdmi-keepalive.conf',
+        content:
+          `# Managed by Pipewired: start the HDMI keep-alive together with PipeWire.\n` +
+          `[Unit]
+Wants=pipewired-hdmi-keepalive.service
+`,
+      },
+    ],
+    units: ['pipewired-hdmi-keepalive.service'],
+  },
 ];
 
 const MANAGED_DROPIN = '99-pipewired.conf';
@@ -182,4 +248,6 @@ const MANAGED_HEADER =
   '# Settings here override the system defaults. You may edit this file by hand;\n' +
   '# Pipewired keeps your changes and comments.\n\n';
 
-module.exports = { SETTINGS, TWEAKS, MANAGED_DROPIN, MANAGED_HEADER, RATES, QUANTA };
+const TWEAK_UNITS = TWEAKS.flatMap((t) => t.units || []);
+
+module.exports = { SETTINGS, TWEAKS, TWEAK_UNITS, MANAGED_DROPIN, MANAGED_HEADER, RATES, QUANTA };

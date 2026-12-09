@@ -25,6 +25,7 @@ fs.writeFileSync(mine, '# hand written\ncontext.properties = {\n    default.cloc
 const planner = require('../src/main/planner');
 const backups = require('../src/main/backups');
 const config = require('../src/main/config');
+const spa = require('../src/main/spa-json');
 
 const get = (id) => planner.getState().settings.find((s) => s.id === id);
 
@@ -109,6 +110,60 @@ test('never writes outside the user config dirs', () => {
   assert.strictEqual(config.isUserConfigPath(path.join(userPw, 'x.conf')), true);
   assert.strictEqual(config.isUserConfigPath(path.join(userPw, '..', 'evil.conf')), false);
   assert.throws(() => planner.planFileEdit(path.join(userPw, '..', 'evil.conf'), 'a = 1'), /your own config/);
+});
+
+test('HDMI keep-alive writes its drop-in plus systemd units, and backups cover them', () => {
+  const unitDir = path.join(tmp, 'home', '.config', 'systemd', 'user');
+  const unit = path.join(unitDir, 'pipewired-hdmi-keepalive.service');
+  const wants = path.join(unitDir, 'pipewire.service.d', 'pipewired-hdmi-keepalive.conf');
+  const dropin = path.join(userWp, 'wireplumber.conf.d', '90-pipewired-hdmi-keepalive.conf');
+  const tweak = () => planner.getState().tweaks.find((t) => t.id === 'hdmiKeepAlive');
+  assert.strictEqual(tweak().enabled, false);
+
+  const plan = planner.planChanges({ tweaks: { hdmiKeepAlive: true } });
+  assert.strictEqual(plan.items.length, 1);
+  assert.match(plan.items[0].note, /systemd/);
+  assert.deepStrictEqual(plan.files.map((f) => f.path).sort(), [dropin, unit, wants].sort());
+  planner.applyPlan(plan.token);
+  assert.strictEqual(tweak().enabled, true);
+  assert.strictEqual(spa.validate(fs.readFileSync(dropin, 'utf8')), null);
+  assert.match(fs.readFileSync(unit, 'utf8'), /ExecStart=.*pw-cat --playback --raw/);
+  assert.match(fs.readFileSync(wants, 'utf8'), /Wants=pipewired-hdmi-keepalive\.service/);
+  const snap = backups.list()[0]; // taken just before enabling: no units yet
+
+  // A half-installed tweak shows as off; turning it on only adds what's missing.
+  fs.rmSync(wants);
+  assert.strictEqual(tweak().enabled, false);
+  const fix = planner.planChanges({ tweaks: { hdmiKeepAlive: true } });
+  assert.deepStrictEqual(fix.files.map((f) => f.path), [wants]);
+  planner.applyPlan(fix.token);
+
+  // The latest snapshot (before the fix) includes the units that existed then.
+  assert.ok(backups.list()[0].files.some((f) => f.app === 'systemd' && f.rel === 'pipewired-hdmi-keepalive.service'));
+
+  // Restoring the snapshot from before enabling removes the units again.
+  const undo = planner.planRestore(snap.id);
+  planner.applyPlan(undo.token);
+  assert.ok(!fs.existsSync(unit) && !fs.existsSync(wants) && !fs.existsSync(dropin));
+  assert.strictEqual(tweak().enabled, false);
+
+  // Turning it off removes everything.
+  planner.applyPlan(planner.planChanges({ tweaks: { hdmiKeepAlive: true } }).token);
+  const off = planner.planChanges({ tweaks: { hdmiKeepAlive: false } });
+  assert.ok(off.files.every((f) => f.action === 'delete'));
+  planner.applyPlan(off.token);
+  assert.ok(!fs.existsSync(unit) && !fs.existsSync(wants) && !fs.existsSync(dropin));
+});
+
+test('only pipewired-* files in the systemd user dir are writable', () => {
+  const unitDir = path.join(tmp, 'home', '.config', 'systemd', 'user');
+  assert.strictEqual(config.isWritablePath(path.join(unitDir, 'pipewired-x.service')), true);
+  assert.strictEqual(config.isWritablePath(path.join(unitDir, 'pipewire.service.d', 'pipewired-x.conf')), true);
+  assert.strictEqual(config.isWritablePath(path.join(unitDir, 'pipewire.service')), false);
+  assert.strictEqual(config.isWritablePath(path.join(unitDir, 'other.service.d', 'pipewired-x.conf')), false);
+  assert.strictEqual(config.isWritablePath(path.join(unitDir, '..', 'pipewired-x.service')), false);
+  // the file editor still only edits PipeWire/WirePlumber config
+  assert.throws(() => planner.planFileEdit(path.join(unitDir, 'pipewired-x.service'), ''), /your own config/);
 });
 
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));

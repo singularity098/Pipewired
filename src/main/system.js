@@ -1,7 +1,11 @@
 'use strict';
 /* Talking to the running PipeWire: status, live values, devices, restarting services. */
 
+const fs = require('fs');
+const path = require('path');
 const { execFile } = require('child_process');
+const config = require('./config');
+const { TWEAK_UNITS } = require('./settings');
 
 function run(cmd, args, timeout = 5000) {
   return new Promise((resolve) => {
@@ -107,6 +111,13 @@ async function status() {
 }
 
 async function restart() {
+  // Tweaks may have added or removed Pipewired's own systemd units: let systemd see that, and
+  // stop any whose unit file is gone (a running unit outlives its deleted file).
+  const reload = await run('systemctl', ['--user', 'daemon-reload'], 15000);
+  if (!reload.missing) {
+    const gone = TWEAK_UNITS.filter((u) => !fs.existsSync(path.join(config.paths().systemdUser, u)));
+    if (gone.length) await run('systemctl', ['--user', 'stop', ...gone], 15000);
+  }
   const units = ['pipewire.service', 'pipewire-pulse.service', 'wireplumber.service'];
   const r = await run('systemctl', ['--user', 'restart', ...units], 30000);
   if (r.missing) return { ok: false, message: 'systemctl was not found. Please log out and back in to apply the changes.' };

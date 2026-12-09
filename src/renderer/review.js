@@ -55,6 +55,7 @@ function itemRow(item) {
         item.files.map((f) => h('div', { class: 'mono small muted' }, shortPath(f.path, home()), h('span', { class: 'file-mode' }, ` · ${modeLabel(f.mode)}`))),
       ),
       item.warning ? h('div', { class: 'warn-line' }, icon('alert', 14), item.warning) : null,
+      item.note ? h('div', { class: 'note-line' }, icon('info', 14), item.note) : null,
     ),
   );
 }

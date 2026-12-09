@@ -5,6 +5,8 @@
  * Layout: <dataDir>/backups/<id>/manifest.json + files/<app>/<relative path>
  * A snapshot records every file in ~/.config/pipewire and ~/.config/wireplumber, so restoring
  * it puts both directories back exactly as they were (files created later are removed).
+ * Pipewired's own systemd units (app "systemd", see config.managedSystemdFiles) are included
+ * the same way, so undoing a tweak that adds a service removes the service too.
  */
 
 const fs = require('fs');
@@ -34,19 +36,26 @@ function walk(dir, base = dir, out = []) {
   return out;
 }
 
+/** Every snapshotted area: [app, root dir, relative files that exist now]. */
+function areas() {
+  const P = config.paths();
+  const out = Object.entries(P.apps).map(([app, a]) => [app, a.user, walk(a.user)]);
+  out.push(['systemd', P.systemdUser, config.managedSystemdFiles()]);
+  return out;
+}
+
 function makeId() {
   const t = new Date().toISOString().replace(/[:.]/g, '-');
   return `${t}-${crypto.randomBytes(3).toString('hex')}`;
 }
 
 function create(reason, { auto = true } = {}) {
-  const P = config.paths();
   const id = makeId();
   const dir = path.join(backupsDir(), id);
   const files = [];
-  for (const [app, a] of Object.entries(P.apps)) {
-    for (const rel of walk(a.user)) {
-      const src = path.join(a.user, rel);
+  for (const [app, root, rels] of areas()) {
+    for (const rel of rels) {
+      const src = path.join(root, rel);
       let st;
       try {
         st = fs.statSync(src);
@@ -66,7 +75,7 @@ function create(reason, { auto = true } = {}) {
     created: new Date().toISOString(),
     reason: reason || 'Snapshot',
     auto,
-    roots: Object.fromEntries(Object.entries(P.apps).map(([k, a]) => [k, a.user])),
+    roots: Object.fromEntries(areas().map(([app, root]) => [app, root])),
     files,
   };
   fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2));
@@ -112,20 +121,19 @@ function prune() {
 /** Files to write/delete to make the user config dirs match snapshot `id`. */
 function restoreFiles(id) {
   const m = get(id);
-  const P = config.paths();
   const changes = [];
-  for (const [app, a] of Object.entries(P.apps)) {
+  for (const [app, root, rels] of areas()) {
     const inSnap = new Map(m.files.filter((f) => f.app === app).map((f) => [f.rel, f]));
-    const current = new Set(walk(a.user));
+    const current = new Set(rels);
     for (const rel of inSnap.keys()) {
-      const target = path.join(a.user, rel);
+      const target = path.join(root, rel);
       const after = fs.readFileSync(path.join(backupsDir(), id, 'files', app, rel), 'utf8');
       const before = config.readText(target);
       if (before !== after) changes.push({ path: target, before, after });
     }
     for (const rel of current) {
       if (inSnap.has(rel)) continue;
-      const target = path.join(a.user, rel);
+      const target = path.join(root, rel);
       changes.push({ path: target, before: config.readText(target), after: null });
     }
   }

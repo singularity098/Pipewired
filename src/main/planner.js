@@ -30,6 +30,13 @@ function managedPath(def) {
   return path.join(config.paths().apps[def.app].user, `${def.conf}.d`, MANAGED_DROPIN);
 }
 
+/** The files a tweak consists of, as absolute paths with their content. */
+function tweakFiles(t) {
+  const P = config.paths();
+  const list = t.files || [{ app: t.app, file: t.file, content: t.content }];
+  return list.map((f) => ({ path: path.join(f.app === 'systemd' ? P.systemdUser : P.apps[f.app].user, f.file), content: f.content }));
+}
+
 function describeSource(s) {
   if (!s) return null;
   return { path: s.path, scope: s.scope, kind: s.kind, managed: path.basename(s.path) === MANAGED_DROPIN || /pipewired/.test(path.basename(s.path)) };
@@ -70,8 +77,9 @@ function getState() {
 
   const tweaks = TWEAKS.map((t) => {
     const ok = available(t, wpMode);
-    const p = path.join(config.paths().apps[t.app].user, t.file);
-    return { id: t.id, label: t.label, help: t.help, available: ok, enabled: ok && fs.existsSync(p), file: p };
+    const files = tweakFiles(t).map((f) => f.path);
+    // Only "on" when every file is there; turning a half-installed tweak on completes it.
+    return { id: t.id, label: t.label, help: t.help, available: ok, enabled: ok && files.every((p) => fs.existsSync(p)), file: files[0], files };
   });
 
   const brokenFiles = [];
@@ -90,7 +98,7 @@ class FileSet {
     return this.files.has(p) ? this.files.get(p).after : config.readText(p);
   }
   write(p, text) {
-    if (!config.isUserConfigPath(p)) throw new Error(`Refusing to write outside user config: ${p}`);
+    if (!config.isWritablePath(p)) throw new Error(`Refusing to write outside user config: ${p}`);
     if (!this.files.has(p)) this.files.set(p, { path: p, before: config.readText(p) });
     this.files.get(p).after = text;
   }
@@ -182,11 +190,26 @@ function planChanges(changes) {
     const t = TWEAKS.find((x) => x.id === id);
     if (!t) throw new Error(`Unknown tweak ${id}`);
     if (!available(t, wpMode)) continue;
-    const p = path.join(config.paths().apps[t.app].user, t.file);
-    const exists = fsSet.read(p) !== null;
-    if (enabled === exists) continue;
-    fsSet.write(p, enabled ? t.content : null);
-    items.push({ kind: 'tweak', id, label: t.label, from: exists, to: enabled, files: [{ path: p, mode: enabled ? 'create' : 'delete' }] });
+    const files = tweakFiles(t);
+    const present = files.filter((f) => fsSet.read(f.path) !== null);
+    const isOn = present.length === files.length;
+    if (enabled === isOn) continue;
+    const item = { kind: 'tweak', id, label: t.label, from: isOn, to: enabled, files: [] };
+    if (enabled) {
+      for (const f of files) {
+        const before = fsSet.read(f.path);
+        if (before === f.content) continue;
+        fsSet.write(f.path, f.content);
+        item.files.push({ path: f.path, mode: before === null ? 'create' : 'in-place' });
+      }
+      if (t.note) item.note = t.note;
+    } else {
+      for (const f of present) {
+        fsSet.write(f.path, null);
+        item.files.push({ path: f.path, mode: 'delete' });
+      }
+    }
+    items.push(item);
   }
 
   return store(items, fsSet.list(), { reason: 'Before changing settings' });
@@ -245,7 +268,7 @@ function applyPlan(token) {
   const plan = plans.get(token);
   if (!plan) throw new Error('This change list has expired. Please review the changes again.');
   for (const f of plan.files) {
-    if (!config.isUserConfigPath(f.path)) throw new Error(`Refusing to write outside user config: ${f.path}`);
+    if (!config.isWritablePath(f.path)) throw new Error(`Refusing to write outside user config: ${f.path}`);
     const now = config.readText(f.path);
     if (now !== f.before) {
       throw new Error(`${f.path} was changed by something else since you reviewed it. Please review again.`);

@@ -38,6 +38,12 @@ system's Electron, so the shipped app is a tiny `app.asar` plus a launcher scrip
 ## Rules
 - Only ever write inside the user's config dirs (`$XDG_CONFIG_HOME/pipewire`,
   `$XDG_CONFIG_HOME/wireplumber`) and Pipewired's data dir. System files are read-only.
+  - One exception, approved by the owner: tweaks may write systemd user units, but only files named
+    `pipewired-*` directly in `$XDG_CONFIG_HOME/systemd/user` or in its `pipewire.service.d/`
+    (`config.isManagedSystemdPath`). Used by the HDMI keep-alive tweak (a `pw-cat` silent stream
+    pulled in by a `Wants=` drop-in on pipewire.service, so no `systemctl enable` is needed).
+    These files go through the same plan/apply path and are included in backups.
+    The file editor still only edits PipeWire/WirePlumber config.
 - Package filenames must follow `<App>-<version>-<platform>-<architecture>.<ext>`, e.g.
   `Pipewired-0.1.0-linux-any.run`, `Pipewired-0.1.0-linux-x86_64.AppImage`. This applies to
   every archive and package type (zip, tar.gz, deb, rpm, pkg.tar.zst, AppImage, apk, ...).

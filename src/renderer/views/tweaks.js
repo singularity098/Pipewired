@@ -51,7 +51,7 @@ export function render(root) {
     h(
       'section',
       { class: 'card' },
-      h('div', { class: 'card-head' }, h('div', { class: 'card-icon' }, icon('spark')), h('div', null, h('h3', null, 'Common fixes'), h('p', { class: 'muted' }, 'Each fix is a small file Pipewired adds to your config, and removes again when you turn it off.'))),
+      h('div', { class: 'card-head' }, h('div', { class: 'card-icon' }, icon('spark')), h('div', null, h('h3', null, 'Common fixes'), h('p', { class: 'muted' }, 'Each fix is a small file (or, for HDMI, a file and a small background service) that Pipewired adds, and removes again when you turn it off.'))),
       h('div', { class: 'options' }, st.tweaks.map(tweakRow)),
     ),
     h(

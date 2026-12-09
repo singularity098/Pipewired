@@ -15,12 +15,15 @@ just want to change their sample rate or buffer size without learning how PipeWi
   in a file stay byte-for-byte the same. If you already set a value in your own file, Pipewired edits
   it there; if a value is only commented out (`#default.clock.rate = 48000`), it's uncommented in place.
   Otherwise Pipewired uses its own drop-in (`pipewire.conf.d/99-pipewired.conf`). System files under
-  `/usr/share` and `/etc` are never touched.
+  `/usr/share` and `/etc` are never touched. The one exception to staying inside
+  `~/.config/pipewire` and `~/.config/wireplumber` is the HDMI keep-alive tweak, which adds its own
+  `pipewired-*` unit files under `~/.config/systemd/user`.
 - **Backups and rollback:** every apply snapshots `~/.config/pipewire` and `~/.config/wireplumber`
   first. Restore any snapshot from the Backups page (or hit **Undo** right after applying) —
   restores are reviewed the same way.
 - **Tweaks & fixes:** one-click fixes for popping when sound starts (no device suspend), crackling
-  (ALSA headroom), and Bluetooth headset behaviour (WirePlumber 0.5+).
+  (ALSA headroom), HDMI/DisplayPort receivers and TVs cutting off the first sound (keep-alive
+  service), and Bluetooth headset behaviour (WirePlumber 0.5+).
 - **Config file editor:** browse all PipeWire/WirePlumber config files, view system files, and edit
   your own with syntax highlighting and live syntax checking.
 
@@ -74,4 +77,5 @@ npm run dist     # build packages into dist/ (needs dpkg-deb, rpmbuild, zstd, mk
 | Your WirePlumber config | `~/.config/wireplumber/` |
 | Pipewired's settings drop-ins | `…/pipewire.conf.d/99-pipewired.conf`, `…/wireplumber.conf.d/99-pipewired.conf` |
 | Tweak files | `~/.config/wireplumber/wireplumber.conf.d/90-pipewired-*.conf` |
+| HDMI keep-alive service | `~/.config/systemd/user/pipewired-hdmi-keepalive.service`, started via `…/systemd/user/pipewire.service.d/pipewired-hdmi-keepalive.conf` |
 | Backups | `~/.local/share/pipewired/backups/` |

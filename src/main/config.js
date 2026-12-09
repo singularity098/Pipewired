@@ -28,6 +28,9 @@ function paths() {
   return {
     home,
     dataDir: path.join(dataHome, 'pipewired'),
+    // Only Pipewired's own units go here (files named pipewired-*), for tweaks that need a
+    // background service. See isManagedSystemdPath.
+    systemdUser: path.join(configHome, 'systemd', 'user'),
     apps: {
       pipewire: {
         user: path.join(configHome, 'pipewire'),
@@ -168,6 +171,45 @@ function isUserConfigPath(p) {
   return Object.values(P.apps).some((a) => abs.startsWith(a.user + path.sep));
 }
 
+/*
+ * The one exception to "only write inside the PipeWire/WirePlumber config dirs": tweaks may
+ * add systemd user units, but only files named pipewired-* directly in ~/.config/systemd/user
+ * or in its pipewire.service.d drop-in folder.
+ */
+const SYSTEMD_SUBDIRS = ['', 'pipewire.service.d'];
+
+function isManagedSystemdPath(p) {
+  const abs = path.resolve(p);
+  const base = path.basename(abs);
+  if (!/^pipewired-[\w.-]+$/.test(base)) return false;
+  const root = paths().systemdUser;
+  return SYSTEMD_SUBDIRS.some((sub) => path.dirname(abs) === path.join(root, sub));
+}
+
+/** Pipewired's systemd files that exist now, relative to systemdUser. */
+function managedSystemdFiles() {
+  const root = paths().systemdUser;
+  const out = [];
+  for (const sub of SYSTEMD_SUBDIRS) {
+    let ents;
+    try {
+      ents = fs.readdirSync(path.join(root, sub), { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const e of ents) {
+      const rel = path.join(sub, e.name);
+      if (e.isFile() && isManagedSystemdPath(path.join(root, rel))) out.push(rel);
+    }
+  }
+  return out;
+}
+
+/** Anything a reviewed plan may write: the user config dirs plus Pipewired's systemd units. */
+function isWritablePath(p) {
+  return isUserConfigPath(p) || isManagedSystemdPath(p);
+}
+
 function isKnownConfigPath(p) {
   const P = paths();
   const abs = path.resolve(p);
@@ -192,6 +234,9 @@ module.exports = {
   effective,
   listAllFiles,
   isUserConfigPath,
+  isManagedSystemdPath,
+  managedSystemdFiles,
+  isWritablePath,
   isKnownConfigPath,
   wireplumberMode,
   readText,
