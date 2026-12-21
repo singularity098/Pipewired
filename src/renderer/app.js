@@ -1,4 +1,5 @@
 import { h, fill, icon, toast } from './lib.js';
+import { openAbout } from './about.js';
 import { store, subscribe, loadState, loadStatus, startStatusPolling, pendingCount, clearPending } from './store.js';
 import { reviewPlan } from './review.js';
 import * as audio from './views/audio.js';
@@ -124,7 +125,9 @@ window.addEventListener('beforeunload', (e) => {
 async function init() {
   try {
     store.info = await api.appInfo();
-    document.getElementById('version').textContent = `v${store.info.version}`;
+    const version = document.getElementById('version');
+    version.textContent = `v${store.info.version}`;
+    version.addEventListener('click', () => openAbout(store.info.version));
     await loadState();
   } catch (err) {
     fill(content, h('div', { class: 'banner banner-error' }, icon('alert'), `Failed to start: ${err.message}`));

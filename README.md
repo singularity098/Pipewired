@@ -79,3 +79,15 @@ npm run dist     # build packages into dist/ (needs dpkg-deb, rpmbuild, zstd, mk
 | Tweak files | `~/.config/wireplumber/wireplumber.conf.d/90-pipewired-*.conf` |
 | HDMI keep-alive service | `~/.config/systemd/user/pipewired-hdmi-keepalive.service`, started via `…/systemd/user/pipewire.service.d/pipewired-hdmi-keepalive.conf` |
 | Backups | `~/.local/share/pipewired/backups/` |
+
+## License
+
+[MIT](LICENSE).
+
+<p align="center">
+  <sub>Pipewired is free software by</sub><br><br>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/lunar-magma/lunar-magma-dark.svg">
+    <img src="docs/lunar-magma/lunar-magma-light.svg" alt="Lunar Magma" width="200">
+  </picture>
+</p>

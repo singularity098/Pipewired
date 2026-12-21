@@ -56,3 +56,8 @@ system's Electron, so the shipped app is a tiny `app.asar` plus a launcher scrip
 - `npm start` — run with the dev Electron from devDependencies.
 - `npm run dist` — build all packages into `dist/` (needs `mksquashfs` + `unzip` + `curl` (AppImage downloads Electron), `rpmbuild`, `zstd`,
   `dpkg-deb` for the respective formats; missing tools skip that format with a warning).
+
+## Lunar Magma, About and the license
+
+- Lunar Magma is the name the owner publishes this software under (owner, 2026-12-21). The About dialog (`src/renderer/about.js`, opened by clicking the version at the bottom of the sidebar) shows its logo; the README uses `docs/lunar-magma/`.
+- Pipewired is MIT; packages ship `LICENSE`.

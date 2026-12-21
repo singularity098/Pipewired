@@ -5,7 +5,7 @@
   "description": "A friendly, dark-themed configurator for PipeWire and WirePlumber",
   "main": "src/main/main.js",
   "license": "MIT",
-  "author": "Pipewired contributors",
+  "author": "singularity098 (Lunar Magma)",
   "homepage": "https://github.com/singularity098/pipewired",
   "scripts": {
     "start": "electron .",

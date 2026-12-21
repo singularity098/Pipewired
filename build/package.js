@@ -38,7 +38,7 @@ const DESCRIPTION =
   'Pipewired makes PipeWire easy: change the sample rate or buffer size, apply common fixes\n' +
   'for pops and crackles, and edit config files safely. Every change is shown before it is\n' +
   'applied, and a backup is taken first so it can be rolled back.';
-const MAINTAINER = 'Pipewired contributors <pipewired@users.noreply.github.com>';
+const MAINTAINER = 'Lunar Magma <pipewired@users.noreply.github.com>';
 
 const ALL_FORMATS = ['run', 'deb', 'rpm', 'pacman', 'appimage'];
 const APPIMAGE_ARCHES = ['x86_64', 'aarch64'];
@@ -92,6 +92,7 @@ async function buildAsar() {
   };
   fs.writeFileSync(path.join(stage, 'package.json'), JSON.stringify(slim, null, 2));
   fs.cpSync(path.join(ROOT, 'src'), path.join(stage, 'src'), { recursive: true });
+  copy(path.join(ROOT, 'LICENSE'), path.join(stage, 'LICENSE'), 0o644);
   const asar = await import('@electron/asar');
   const out = path.join(WORK, 'app.asar');
   await asar.createPackage(stage, out);
@@ -110,6 +111,7 @@ function installTree(root, asar) {
     copy(path.join(__dirname, 'icons', f), path.join(root, `usr/share/icons/hicolor/${size}/apps`, `${BIN}.png`), 0o644);
   }
   copy(path.join(ROOT, 'README.md'), path.join(root, 'usr/share/doc', BIN, 'README.md'), 0o644);
+  copy(path.join(ROOT, 'LICENSE'), path.join(root, 'usr/share/doc', BIN, 'LICENSE'), 0o644);
 }
 
 /* ---------- single file (.run) ---------- */
