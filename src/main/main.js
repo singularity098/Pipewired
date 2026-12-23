@@ -1,12 +1,14 @@
 'use strict';
 const path = require('path');
-const { app, BrowserWindow, ipcMain, shell, nativeTheme, Menu } = require('electron');
+const fs = require('fs');
+const { app, BrowserWindow, ipcMain, shell, nativeTheme, Menu, net } = require('electron');
 
 const config = require('./config');
 const planner = require('./planner');
 const backups = require('./backups');
 const system = require('./system');
 const spa = require('./spa-json');
+const updateCheck = require('./update');
 const pkg = require('../../package.json');
 
 app.setName('Pipewired');
@@ -17,6 +19,36 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 let win = null;
+let updates = null;
+const own = updateCheck.ownBuild(pkg);
+
+// The choices and last answers live in update.json in Pipewired's own data folder.
+function startUpdates() {
+  const file = path.join(config.paths().dataDir, 'update.json');
+  let state = {};
+  try {
+    state = JSON.parse(fs.readFileSync(file, 'utf8')) || {};
+  } catch (e) {
+    /* none yet */
+  }
+  updates = updateCheck.create({
+    state,
+    own,
+    version: pkg.version,
+    fetch: (url, options) => net.fetch(url, options),
+    save: () => {
+      try {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, JSON.stringify(state));
+      } catch (e) {
+        /* the choices then last this run only */
+      }
+    },
+    changed: () => win && !win.isDestroyed() && win.webContents.send('update:changed', updates.shown()),
+  });
+  updates.check();
+  setInterval(() => updates.check(), 60 * 60 * 1000);
+}
 
 function createWindow() {
   win = new BrowserWindow({
@@ -61,9 +93,14 @@ function handle(channel, fn) {
 
 handle('app:info', () => ({
   version: pkg.version,
+  versionLine: updateCheck.versionLine(pkg.version, own),
   electron: process.versions.electron,
   paths: config.paths(),
 }));
+handle('update:shown', () => updates.shown());
+handle('update:set', (key, on) => { updates.set(key, on); });
+handle('update:dismiss', () => updates.dismiss());
+handle('update:open', () => shell.openExternal(updates.page()));
 handle('state:get', () => planner.getState());
 handle('system:status', () => system.status());
 handle('system:restart', () => system.restart());
@@ -101,5 +138,8 @@ app.on('second-instance', () => {
   }
 });
 
-app.whenReady().then(createWindow);
+app.whenReady().then(() => {
+  startUpdates();
+  createWindow();
+});
 app.on('window-all-closed', () => app.quit());

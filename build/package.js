@@ -85,6 +85,9 @@ async function buildAsar() {
     name: pkg.name,
     productName: pkg.productName,
     version: pkg.version,
+    // Which build this is (About and the update check); none when packaged by hand.
+    build: Number(process.env.APP_BUILD) || 0,
+    channel: process.env.APP_CHANNEL || 'local',
     description: pkg.description,
     main: pkg.main,
     license: pkg.license,

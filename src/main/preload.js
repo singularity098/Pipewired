@@ -25,4 +25,9 @@ contextBridge.exposeInMainWorld('pipewired', {
   deleteBackup: call('backups:delete'),
   openPath: call('shell:openPath'),
   appInfo: call('app:info'),
+  update: call('update:shown'),
+  updateSet: call('update:set'),
+  updateDismiss: call('update:dismiss'),
+  updateOpen: call('update:open'),
+  onUpdate: (cb) => ipcRenderer.on('update:changed', (_e, shown) => cb(shown)),
 });

@@ -540,3 +540,9 @@ option { background: var(--surface-2); }
   .segmented { grid-template-columns: repeat(3, 1fr); }
   .hero { flex-direction: column; align-items: stretch; }
 }
+
+.update-note { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-bottom: 8px; }
+.update-note[hidden] { display: none; }
+.update-note span { flex-basis: 100%; }
+.btn-link { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; }
+.about-choice { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 6px 0; }

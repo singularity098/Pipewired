@@ -122,12 +122,27 @@ window.addEventListener('beforeunload', (e) => {
   if (pendingCount()) e.returnValue = false;
 });
 
+// A newer build's notice, above the version in the sidebar.
+function showUpdate(state) {
+  const box = document.getElementById('update');
+  box.hidden = !state.notice;
+  if (!state.notice) return;
+  fill(
+    box,
+    h('span', null, state.notice),
+    h('button', { class: 'btn-link', onclick: () => api.updateOpen() }, 'Open'),
+    h('button', { class: 'btn-link', onclick: () => api.updateDismiss() }, 'Dismiss'),
+  );
+}
+
 async function init() {
   try {
     store.info = await api.appInfo();
     const version = document.getElementById('version');
     version.textContent = `v${store.info.version}`;
-    version.addEventListener('click', () => openAbout(store.info.version));
+    version.addEventListener('click', () => openAbout(store.info.versionLine));
+    api.onUpdate(showUpdate);
+    api.update().then(showUpdate).catch(() => {});
     await loadState();
   } catch (err) {
     fill(content, h('div', { class: 'banner banner-error' }, icon('alert'), `Failed to start: ${err.message}`));

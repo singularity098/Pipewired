@@ -7,7 +7,13 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+env:
+  # Which build this is (About and the update check): this workflow's run number (never rename the
+  # file: that restarts the count), release for a v* tag, else dev.
+  APP_BUILD: ${{ github.run_number }}
+  APP_CHANNEL: ${{ github.ref_type == 'tag' && 'release' || 'dev' }}
 
 jobs:
   build:
@@ -82,8 +88,37 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: 30
-      - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
+
+  # It only publishes what was built above (.github/scripts/publish-release.sh).
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/Pipewired-* --title "Pipewired ${GITHUB_REF_NAME#v}" --generate-notes
+          GH_REPO: ${{ github.repository }}
+          APP_NAME: Pipewired
+        run: |
+          APP_VERSION="$(node -p "require('./package.json').version")"
+          export APP_VERSION
+          mkdir dist
+          find artifacts -type f -name 'Pipewired-*' -exec cp -t dist {} +
+          cp "artifacts/Pipewired-$APP_VERSION-linux-any/pipewired" "dist/Pipewired-$APP_VERSION-linux-any.run"
+          .github/scripts/publish-release.sh \
+            "Any distro, one file (.run)=dist/*.run" \
+            "Arch (pkg.tar.zst)=dist/*.pkg.tar.zst" \
+            "Debian, Ubuntu (deb)=dist/*.deb" \
+            "Fedora, openSUSE (rpm)=dist/*.rpm" \
+            "AppImage (x86_64)=dist/*-x86_64.AppImage" \
+            "AppImage (aarch64)=dist/*-aarch64.AppImage"

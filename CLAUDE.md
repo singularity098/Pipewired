@@ -57,6 +57,17 @@ system's Electron, so the shipped app is a tiny `app.asar` plus a launcher scrip
 - `npm run dist` — build all packages into `dist/` (needs `mksquashfs` + `unzip` + `curl` (AppImage downloads Electron), `rpmbuild`, `zstd`,
   `dpkg-deb` for the respective formats; missing tools skip that format with a warning).
 
+## Versions, builds and updates
+
+(owner, 2026-12-23) The version is in `package.json`, the build is the `release.yml` run number
+(never rename the file: that restarts the count), the channel release, dev or local (`APP_BUILD` /
+`APP_CHANNEL`, written into the packaged `package.json` by `build/package.js`; `npm start` is a
+local build). CI publishes a passing main to the rolling `dev` pre-release and a `v<version>` tag as
+a release (`.github/scripts/publish-release.sh`). `src/main/update.js` has the version line and the
+daily update check (off by default in local builds; choices in `update.json` in the data dir): it
+only notifies and links, never downloads or installs. Keep Actions artifact names (Yoink follows
+them). Never create a version tag or release without asking.
+
 ## Lunar Magma, About and the license
 
 - Lunar Magma is the name the owner publishes this software under (owner, 2026-12-21). The About dialog (`src/renderer/about.js`, opened by clicking the version at the bottom of the sidebar) shows its logo; the README uses `docs/lunar-magma/`.
