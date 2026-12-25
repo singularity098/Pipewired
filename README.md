@@ -34,7 +34,7 @@ No GitHub account needed: take the files from the
 [development build](https://github.com/singularity098/pipewired/releases/tag/dev) (the newest code,
 less tested). About (click the version in the sidebar) shows the version and build. Once a day
 Pipewired looks whether there's a newer build and shows a notice that opens its release page; turn
-that off or include development builds in About. It never downloads or installs anything, and sends
+that off, include development builds or check at once with Check Now in About. It never downloads or installs anything, and sends
 nothing about you.
 
 Two downloads are a single file you just `chmod +x` and run:

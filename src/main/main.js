@@ -99,6 +99,7 @@ handle('app:info', () => ({
 }));
 handle('update:shown', () => updates.shown());
 handle('update:set', (key, on) => { updates.set(key, on); });
+handle('update:check', () => { updates.checkNow(); });
 handle('update:dismiss', () => updates.dismiss());
 handle('update:open', () => shell.openExternal(updates.page()));
 handle('state:get', () => planner.getState());

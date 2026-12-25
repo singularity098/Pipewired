@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('pipewired', {
   appInfo: call('app:info'),
   update: call('update:shown'),
   updateSet: call('update:set'),
+  updateCheck: call('update:check'),
   updateDismiss: call('update:dismiss'),
   updateOpen: call('update:open'),
   onUpdate: (cb) => ipcRenderer.on('update:changed', (_e, shown) => cb(shown)),
