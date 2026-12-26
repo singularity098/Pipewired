@@ -118,14 +118,19 @@ async function restart() {
     const gone = TWEAK_UNITS.filter((u) => !fs.existsSync(path.join(config.paths().systemdUser, u)));
     if (gone.length) await run('systemctl', ['--user', 'stop', ...gone], 15000);
   }
-  const units = ['pipewire.service', 'pipewire-pulse.service', 'wireplumber.service'];
-  const r = await run('systemctl', ['--user', 'restart', ...units], 30000);
-  if (r.missing) return { ok: false, message: 'systemctl was not found. Please log out and back in to apply the changes.' };
-  if (!r.ok) {
-    // Some setups lack pipewire-pulse; retry with what exists.
-    const r2 = await run('systemctl', ['--user', 'restart', 'pipewire.service', 'wireplumber.service'], 30000);
-    if (!r2.ok) return { ok: false, message: (r.stderr || r2.stderr || 'Restart failed').trim() };
+  if (reload.missing) return { ok: false, message: 'systemctl was not found. Please log out and back in to apply the changes.' };
+  // Some setups lack pipewire-pulse or WirePlumber: restart what exists.
+  const units = [];
+  for (const u of ['pipewire.service', 'pipewire-pulse.service', 'wireplumber.service']) {
+    const r = await run('systemctl', ['--user', 'show', '--property=LoadState', '--value', u]);
+    if (!r.ok) return { ok: false, message: r.stderr.trim() || 'systemctl did not answer.' };
+    if (r.stdout.trim() === 'loaded') units.push(u);
   }
+  if (!units.includes('pipewire.service')) {
+    return { ok: false, message: "it isn't run by systemd here. Please log out and back in to apply the changes." };
+  }
+  const r = await run('systemctl', ['--user', 'restart', ...units], 30000);
+  if (!r.ok) return { ok: false, message: (r.stderr || 'Restart failed').trim() };
   // Give the session manager a moment to bring devices back.
   await new Promise((res) => setTimeout(res, 1200));
   return { ok: true };

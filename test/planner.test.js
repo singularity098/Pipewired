@@ -78,11 +78,52 @@ test('refuses to apply when a file changed after review', () => {
   assert.throws(() => planner.applyPlan(plan.token), /changed by something else/);
 });
 
-test('warns when a later file overrides the setting', () => {
-  fs.mkdirSync(path.join(tmp, 'root', 'etc', 'pipewire', 'pipewire.conf.d'), { recursive: true });
-  fs.writeFileSync(path.join(tmp, 'root', 'etc', 'pipewire', 'pipewire.conf.d', 'zz-vendor.conf'), 'context.properties = { default.clock.min-quantum = 64 }\n');
+test("the user's drop-ins override system ones, whatever their names", () => {
+  // As PipeWire does it: directory by directory, by name only within each.
+  const etc = path.join(tmp, 'root', 'etc', 'pipewire', 'pipewire.conf.d');
+  fs.mkdirSync(etc, { recursive: true });
+  fs.writeFileSync(path.join(etc, 'zz-vendor.conf'), 'context.properties = { default.clock.min-quantum = 64 }\n');
+  assert.strictEqual(get('minQuantum').value, 64);
   const plan = planner.planChanges({ settings: { minQuantum: 128 } });
-  assert.match(plan.items[0].warning, /zz-vendor\.conf/);
+  assert.strictEqual(plan.items[0].warning, undefined);
+  const order = config.loadStack('pipewire', 'pipewire.conf').map((s) => path.basename(s.path));
+  assert.deepStrictEqual(order, ['pipewire.conf', 'zz-vendor.conf', '10-mine.conf', '99-pipewired.conf']);
+  // One with the same name in the user's folder replaces the system's.
+  const own = path.join(userPw, 'pipewire.conf.d', 'zz-vendor.conf');
+  fs.writeFileSync(own, '');
+  assert.strictEqual(get('minQuantum').value, 32);
+  fs.rmSync(own);
+});
+
+test('values are read as PipeWire reads them', () => {
+  const f = path.join(userPw, 'pipewire.conf.d', '50-odd.conf');
+  const read = (text, id) => {
+    fs.writeFileSync(f, `context.properties = { ${text} }\n`);
+    return get(id).value;
+  };
+  assert.strictEqual(read('default.clock.quantum = "256"', 'quantum'), 256);
+  assert.strictEqual(read('default.clock.quantum = lots', 'quantum'), 1024);
+  assert.deepStrictEqual(read('default.clock.allowed-rates = 48000', 'allowedRates'), [48000]);
+  assert.deepStrictEqual(read('default.clock.allowed-rates = "[ 44100, 48000 ]"', 'allowedRates'), [44100, 48000]);
+  assert.deepStrictEqual(read('default.clock.allowed-rates = [ "44100" x 96000 ]', 'allowedRates'), [44100, 96000]);
+  fs.rmSync(f);
+  const bt = path.join(userWp, 'wireplumber.conf.d', '50-bt.conf');
+  fs.mkdirSync(path.dirname(bt), { recursive: true });
+  fs.writeFileSync(bt, 'monitor.bluez.properties = { bluez5.enable-msbc = "false" }\n');
+  assert.strictEqual(get('btMsbc').value, false);
+  fs.rmSync(bt);
+});
+
+test('WirePlumber 0.4, which has a wireplumber.conf too, is told apart from 0.5', () => {
+  const lua = path.join(sys, 'wireplumber', 'main.lua.d');
+  fs.mkdirSync(lua);
+  assert.strictEqual(config.wireplumberMode(), 'lua');
+  fs.rmdirSync(lua);
+  // left over from before an upgrade
+  const old = path.join(tmp, 'root', 'etc', 'wireplumber', 'main.lua.d');
+  fs.mkdirSync(old, { recursive: true });
+  assert.strictEqual(config.wireplumberMode(), 'conf');
+  fs.rmdirSync(old);
 });
 
 test('file editor validates syntax and only writes user files', () => {
@@ -127,7 +168,8 @@ test('HDMI keep-alive writes its drop-in plus systemd units, and backups cover t
   planner.applyPlan(plan.token);
   assert.strictEqual(tweak().enabled, true);
   assert.strictEqual(spa.validate(fs.readFileSync(dropin, 'utf8')), null);
-  assert.match(fs.readFileSync(unit, 'utf8'), /ExecStart=.*pw-cat --playback --raw/);
+  // --raw only where pw-cat has it (PipeWire 1.4+); $$ is systemd's way to write $
+  assert.match(fs.readFileSync(unit, 'utf8'), /ExecStart=.*--help \| grep -q -e --raw && raw=--raw; exec pw-cat --playback \$\$raw /);
   assert.match(fs.readFileSync(wants, 'utf8'), /Wants=pipewired-hdmi-keepalive\.service/);
   const snap = backups.list()[0]; // taken just before enabling: no units yet
 
@@ -147,8 +189,17 @@ test('HDMI keep-alive writes its drop-in plus systemd units, and backups cover t
   assert.ok(!fs.existsSync(unit) && !fs.existsSync(wants) && !fs.existsSync(dropin));
   assert.strictEqual(tweak().enabled, false);
 
-  // Turning it off removes everything.
+  // Files from an older version: still on, and turning it on again updates them.
   planner.applyPlan(planner.planChanges({ tweaks: { hdmiKeepAlive: true } }).token);
+  assert.strictEqual(tweak().outdated, false);
+  fs.appendFileSync(unit, '# older\n');
+  assert.deepStrictEqual([tweak().enabled, tweak().outdated], [true, true]);
+  const update = planner.planChanges({ tweaks: { hdmiKeepAlive: true } });
+  assert.deepStrictEqual([update.items[0].update, update.files.map((f) => f.path)], [true, [unit]]);
+  planner.applyPlan(update.token);
+  assert.strictEqual(tweak().outdated, false);
+
+  // Turning it off removes everything.
   const off = planner.planChanges({ tweaks: { hdmiKeepAlive: false } });
   assert.ok(off.files.every((f) => f.action === 'delete'));
   planner.applyPlan(off.token);
@@ -164,6 +215,82 @@ test('only pipewired-* files in the systemd user dir are writable', () => {
   assert.strictEqual(config.isWritablePath(path.join(unitDir, '..', 'pipewired-x.service')), false);
   // the file editor still only edits PipeWire/WirePlumber config
   assert.throws(() => planner.planFileEdit(path.join(unitDir, 'pipewired-x.service'), ''), /your own config/);
+});
+
+const undo = (r) => planner.applyPlan(planner.planRestore(r.backup.id).token);
+const change = (settings) => planner.applyPlan(planner.planChanges({ settings }).token);
+
+test('undo brings back a linked config file and keeps files in a linked folder', () => {
+  const dots = path.join(tmp, 'dotfiles');
+  fs.mkdirSync(path.join(dots, 'client.conf.d'), { recursive: true });
+  const text = 'context.properties = {\n    default.clock.quantum = 512\n}\n';
+  fs.writeFileSync(path.join(dots, 'q.conf'), text);
+  fs.writeFileSync(path.join(dots, 'client.conf.d', 'c.conf'), 'a = 1\n');
+  const link = path.join(userPw, 'pipewire.conf.d', '60-link.conf');
+  fs.symlinkSync(path.join(dots, 'q.conf'), link);
+  fs.symlinkSync(path.join(dots, 'client.conf.d'), path.join(userPw, 'client.conf.d'));
+  fs.symlinkSync('.', path.join(userPw, 'loop.d')); // must not hang
+
+  const r = change({ quantum: 128 });
+  assert.match(fs.readFileSync(link, 'utf8'), /quantum = 128/);
+  assert.strictEqual(fs.readFileSync(path.join(dots, 'q.conf'), 'utf8'), text); // never written outside
+  undo(r);
+  assert.strictEqual(fs.readFileSync(link, 'utf8'), text);
+  assert.strictEqual(fs.readFileSync(path.join(userPw, 'client.conf.d', 'c.conf'), 'utf8'), 'a = 1\n');
+
+  // A snapshot by a version that ignored links doesn't know these files: leave them.
+  fs.rmSync(link);
+  fs.symlinkSync(path.join(dots, 'q.conf'), link);
+  const snap = backups.create('old');
+  const manifest = path.join(backups.backupsDir(), snap.id, 'manifest.json');
+  const { links, skipped, ...old } = snap;
+  old.files = old.files.filter((f) => !/link|client|loop/.test(f.rel));
+  fs.writeFileSync(manifest, JSON.stringify(old));
+  assert.deepStrictEqual(planner.planRestore(snap.id).files, []);
+  for (const f of [link, path.join(userPw, 'client.conf.d'), path.join(userPw, 'loop.d')]) fs.rmSync(f);
+});
+
+test('undo never removes a file too big for snapshots', () => {
+  const big = path.join(userPw, 'hall.wav');
+  fs.writeFileSync(big, Buffer.alloc(5 * 1024 * 1024, 1));
+  const r = change({ quantum: 128 });
+  assert.deepStrictEqual(r.backup.skipped, [{ app: 'pipewire', rel: 'hall.wav' }]);
+  fs.writeFileSync(big, 'smaller now');
+  undo(r);
+  assert.strictEqual(fs.readFileSync(big, 'utf8'), 'smaller now');
+  fs.rmSync(big);
+});
+
+test('restores files that are not text byte for byte', () => {
+  const wav = path.join(userPw, 'small.wav');
+  const data = Buffer.from([0x52, 0xff, 0xfe, 0x00, 0x80, 0x81]);
+  fs.writeFileSync(wav, data);
+  const snap = backups.create('x');
+  assert.deepStrictEqual(planner.planRestore(snap.id).files, []);
+  fs.rmSync(wav);
+  planner.applyPlan(planner.planRestore(snap.id).token);
+  assert.ok(fs.readFileSync(wav).equals(data));
+  fs.rmSync(wav);
+});
+
+test('refuses to edit a file that is not UTF-8 rather than damage it', () => {
+  const f = path.join(userPw, 'pipewire.conf.d', '70-latin1.conf');
+  fs.writeFileSync(f, Buffer.from('# K\xf6ln\ncontext.properties = { default.clock.quantum = 512 }\n', 'latin1'));
+  assert.strictEqual(get('quantum').value, 512);
+  assert.throws(() => planner.planChanges({ settings: { quantum: 128 } }), /isn't UTF-8/);
+  assert.throws(() => planner.planFileEdit(f, 'a = 1\n'), /isn't UTF-8/);
+  fs.rmSync(f);
+});
+
+test('a plan that fails halfway changes nothing', () => {
+  const dir = path.join(userWp, 'wireplumber.conf.d');
+  fs.rmSync(dir, { recursive: true });
+  const plan = planner.planChanges({ settings: { quantum: 128 }, tweaks: { noSuspend: true } });
+  assert.strictEqual(plan.files.length, 2);
+  fs.writeFileSync(dir, 'in the way');
+  assert.throws(() => planner.applyPlan(plan.token), /Nothing was changed/);
+  assert.strictEqual(get('quantum').value, 1024);
+  fs.rmSync(dir);
 });
 
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));

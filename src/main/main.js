@@ -1,7 +1,7 @@
 'use strict';
 const path = require('path');
 const fs = require('fs');
-const { app, BrowserWindow, ipcMain, shell, nativeTheme, Menu, net } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell, nativeTheme, Menu, net } = require('electron');
 
 const config = require('./config');
 const planner = require('./planner');
@@ -13,10 +13,6 @@ const pkg = require('../../package.json');
 
 app.setName('Pipewired');
 nativeTheme.themeSource = 'dark';
-
-if (!app.requestSingleInstanceLock()) {
-  app.quit();
-}
 
 let win = null;
 let updates = null;
@@ -73,6 +69,20 @@ function createWindow() {
   win.once('ready-to-show', () => win.show());
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 
+  // The UI objects to closing while there are unsaved changes. Electron shows nothing by itself then
+  // and just keeps the window open, so ask here.
+  win.webContents.on('will-prevent-unload', (e) => {
+    const choice = dialog.showMessageBoxSync(win, {
+      type: 'warning',
+      message: 'Close without saving your changes?',
+      detail: 'You have changes that have not been applied. They will be lost.',
+      buttons: ['Discard and close', 'Keep editing'],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    if (choice === 0) e.preventDefault(); // i.e. let it close
+  });
+
   // Never navigate away or open new windows from the UI.
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -113,8 +123,9 @@ handle('plan:apply', (token) => planner.applyPlan(token));
 handle('files:list', () => config.listAllFiles());
 handle('files:read', (p) => {
   if (!config.isKnownConfigPath(p)) throw new Error('Not a PipeWire config file');
-  const text = config.readText(p);
+  const text = config.readContent(p);
   if (text === null) throw new Error('File could not be read');
+  if (Buffer.isBuffer(text)) throw new Error("This file isn't UTF-8 text, so it can't be shown here.");
   return text;
 });
 handle('files:validate', (text) => spa.validate(text));
@@ -123,12 +134,11 @@ handle('backups:create', (label) => backups.create(label || 'Manual snapshot', {
 handle('backups:delete', (id) => backups.remove(id));
 handle('shell:openPath', async (p) => {
   const P = config.paths();
-  const allowed = [P.dataDir, ...Object.values(P.apps).map((a) => a.user)];
-  if (!allowed.some((a) => path.resolve(p) === a || path.resolve(p).startsWith(a + path.sep))) {
-    throw new Error('Not allowed');
-  }
-  require('fs').mkdirSync(p, { recursive: true });
-  const err = await shell.openPath(p);
+  const abs = path.resolve(p);
+  const own = [P.dataDir, ...Object.values(P.apps).map((a) => a.user)];
+  if (own.some((a) => abs === a || abs.startsWith(a + path.sep))) fs.mkdirSync(abs, { recursive: true });
+  else if (!config.isSystemConfigPath(abs)) throw new Error('Not allowed');
+  const err = await shell.openPath(abs);
   if (err) throw new Error(err);
 });
 
@@ -139,8 +149,13 @@ app.on('second-instance', () => {
   }
 });
 
-app.whenReady().then(() => {
-  startUpdates();
-  createWindow();
-});
+// A second start only brings the first one's window to the front.
+if (app.requestSingleInstanceLock()) {
+  app.whenReady().then(() => {
+    startUpdates();
+    createWindow();
+  });
+} else {
+  app.quit();
+}
 app.on('window-all-closed', () => app.quit());

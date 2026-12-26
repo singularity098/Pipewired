@@ -48,3 +48,17 @@ test('once a day, only later builds, dismissable', async () => {
   await dev.set('dev', false);
   assert.match(urls[urls.length - 1], /latest\/download\/build\.json$/);
 });
+
+test('switching the channel while Check Now waits is fine', async () => {
+  const answers = [];
+  const u = create({
+    state: {}, own: ownBuild({ build: 3, channel: 'dev' }), version: '1.0.0',
+    fetch: () => new Promise((r) => answers.push(() => r({ ok: true, json: async () => ({ version: '1.0.0', build: 4 }) }))),
+    save() {}, changed() {},
+  });
+  const asked = u.checkNow();
+  const switched = u.set('dev', false);
+  answers.forEach((go) => go());
+  await Promise.all([asked, switched]);
+  assert.strictEqual(u.shown().status, 'Build 4 is out');
+});

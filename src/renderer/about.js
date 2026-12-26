@@ -15,8 +15,20 @@ const LOGO = `
 // The open dialog's Check Now line, kept up to date by one listener.
 let showStatus = null;
 let listening = false;
+let open = false;
 
 export async function openAbout(versionLine) {
+  if (open) return;
+  open = true;
+  try {
+    await show(versionLine);
+  } catch (e) {
+    open = false;
+    throw e;
+  }
+}
+
+async function show(versionLine) {
   const link = (href, text) => h('a', { href, target: '_blank' }, text);
   const update = await window.pipewired.update();
   const choice = (key, on, text) =>
@@ -41,6 +53,9 @@ export async function openAbout(versionLine) {
   modal({
     title: 'About Pipewired',
     subtitle: versionLine,
+    onClose: () => {
+      open = false;
+    },
     body: h(
       'div',
       { class: 'about' },

@@ -105,7 +105,7 @@ function create({ state, own, version, fetch, save, changed, now = Date.now }) {
     asked = { channel: c, state: 'checking' };
     changed();
     const ok = await request(c);
-    if (asked.channel === c) asked = { channel: c, state: ok ? 'done' : 'failed' };
+    if (asked && asked.channel === c) asked = { channel: c, state: ok ? 'done' : 'failed' };
     changed();
   }
 

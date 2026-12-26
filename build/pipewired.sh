@@ -26,7 +26,7 @@ pipewired: could not find app.asar next to $self
 
 This launcher belongs to an installed package (deb, rpm or pacman), which puts the app in
 /usr/lib/pipewired. For a single self-contained file, download Pipewired-<version>-linux-any
-(the file `pipewired` inside needs nothing else) or the AppImage.
+(the file 'pipewired' inside needs nothing else) or the AppImage.
 EOF
     exit 1
 fi

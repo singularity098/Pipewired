@@ -18,8 +18,8 @@ test('parses a stock pipewire.conf', () => {
 });
 
 test('parses relaxed syntax: quoted keys, colons, commas, inline objects', () => {
-  const o = spa.parseToJS('a: 1, "b c" = "x\\"y"\nd { e = [ 1, 2 3 ] f = { g = hw:0 } }\n');
-  assert.deepStrictEqual(o, { a: 1, 'b c': 'x"y', d: { e: [1, 2, 3], f: { g: 'hw:0' } } });
+  const o = spa.parseToJS('a: 1, "b c" = "x\\"y"\nd { e = [ 1, 2 3 ] f = { g = "hw:0" } }\nh # note\n = 3 i == 4');
+  assert.deepStrictEqual(o, { a: 1, 'b c': 'x"y', d: { e: [1, 2, 3], f: { g: 'hw:0' } }, h: 3, i: 4 });
 });
 
 test('reports syntax errors with line numbers', () => {
@@ -29,6 +29,33 @@ test('reports syntax errors with line numbers', () => {
   assert.strictEqual(err.line, 1);
   assert.strictEqual(spa.validate(fixture), null);
   assert.ok(spa.validate('a = [ 1 2 }'));
+});
+
+test('rejects what PipeWire rejects, instead of calling it fine', () => {
+  const bad = (src, re) => assert.match((spa.validate(src) || { message: 'accepted' }).message, re, src);
+  bad('a = hw:0', /':' needs quotes/);
+  bad('a = [ hw:0 ]', /':' needs quotes/);
+  bad('a = Köln', /'ö' is only allowed inside quotes/);
+  bad('a = b\\.c', /only allowed inside quotes/);
+  bad('a = "~alsa_output\\..*"', /Invalid escape/);
+  bad('a = "x\ny"', /Unterminated string/);
+  bad('a = "x\ty"', /Tabs/);
+  bad('a = [ b = c ]', /inside list/);
+  bad('a{ b = 1 }', /Missing space/);
+  assert.strictEqual(spa.validate('a = "~alsa_output\\\\..*" b = "Köln"'), null);
+});
+
+test('a comment may follow a value directly', () => {
+  const src = 'p = {\n    r = 44100# my DAC\n}\n';
+  assert.strictEqual(spa.getValue(src, ['p', 'r']), 44100);
+  assert.strictEqual(spa.setValue(src, ['p', 'r'], 48000), 'p = {\n    r = 48000 # my DAC\n}\n');
+});
+
+test('removeValue handles Windows line ends', () => {
+  const src = 'p = {\r\n    a = 1 # x\r\n    b = [\r\n 2 ]\r\n}\r\n';
+  assert.strictEqual(spa.removeValue(src, ['p', 'a'], 'comment'), src.replace('a =', '#a ='));
+  assert.strictEqual(spa.removeValue(src, ['p', 'b'], 'comment'), src.replace('b =', '#b =').replace(' 2 ]', ' #2 ]'));
+  assert.strictEqual(spa.removeValue(src, ['p', 'a'], 'remove'), src.replace('    a = 1 # x\r\n', ''));
 });
 
 test('setValue changes only the value text', () => {

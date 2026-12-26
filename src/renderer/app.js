@@ -51,8 +51,12 @@ function renderStatusPill() {
 function renderView(keepScroll = false) {
   const top = scroller.scrollTop;
   const v = VIEWS.find((x) => x.id === current);
+  // Rendering replaces the focused control: focus its successor, so the keyboard keeps working.
+  const key = keepScroll && content.contains(document.activeElement) && document.activeElement.dataset.key;
   viewCtl = v.mod.render(content) || {};
   if (keepScroll) scroller.scrollTop = top;
+  const next = key && content.querySelector(`[data-key="${key}"]`);
+  if (next) next.focus({ preventScroll: true });
 }
 
 function go(id) {
@@ -88,6 +92,8 @@ async function review() {
   }
   const applied = await reviewPlan(plan);
   if (applied) clearPending();
+  // Nothing to change: the files were edited elsewhere meanwhile, so look again.
+  else if (!plan.items.length) await loadState();
 }
 
 subscribe((what) => {
@@ -100,6 +106,7 @@ subscribe((what) => {
     if (current === 'audio' || current === 'tweaks') renderView(true);
   } else if (what === 'state') {
     renderChangebar();
+    renderNav();
     if (viewCtl.onState) viewCtl.onState();
     else renderView(true);
     showBrokenFiles();
@@ -114,12 +121,22 @@ function showBrokenFiles() {
   toast(`${broken[0].path.split('/').pop()} has a syntax error PipeWire may reject: ${broken[0].error}`, {
     kind: 'error',
     timeout: 0,
-    action: { label: 'Open', run: () => go('files') },
+    action: {
+      label: 'Open',
+      run: () => {
+        if (current === 'files') viewCtl.openPath(broken[0].path);
+        else {
+          files.select(broken[0].path);
+          go('files');
+        }
+      },
+    },
   });
 }
 
 window.addEventListener('beforeunload', (e) => {
-  if (pendingCount()) e.returnValue = false;
+  // main.js then asks whether to close anyway.
+  if (pendingCount() || files.hasUnsavedEdits()) e.returnValue = false;
 });
 
 // A newer build's notice, above the version in the sidebar.

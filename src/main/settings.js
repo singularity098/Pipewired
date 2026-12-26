@@ -109,6 +109,28 @@ const SETTINGS = [
   },
 ];
 
+/**
+ * A setting's value as PipeWire understands what's in the file: it reads "48000" and 48000 alike,
+ * takes a single rate for a list, and falls back to its default for anything else.
+ */
+function readValue(def, raw) {
+  const num = (v) => {
+    const n = typeof v === 'string' && v.trim() ? Number(v) : v;
+    return typeof n === 'number' && Number.isFinite(n) ? n : null;
+  };
+  if (def.type === 'bool') {
+    if (raw === true || raw === 'true' || num(raw) === 1) return true;
+    return raw === null ? def.default : false;
+  }
+  if (def.type === 'rates') {
+    const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(/[\s,[\]]+/) : [raw];
+    const rates = list.map(num).filter((n) => n !== null);
+    return rates.length ? rates : def.default;
+  }
+  const n = num(raw);
+  return n === null ? def.default : n;
+}
+
 const HEADER = (what) =>
   `# Managed by Pipewired: ${what}\n# Remove this file (or turn the option off in Pipewired) to undo.\n\n`;
 
@@ -197,7 +219,9 @@ monitor.bluez.rules = [
           `monitor.alsa.rules = [
     {
         matches = [
-            { node.name = "~alsa_output.*hdmi*" }
+            { node.name = "~alsa_output.*hdmi.*" }
+            # laptops with UCM profiles: ...HiFi__HDMI1__sink
+            { node.name = "~alsa_output.*HDMI.*" }
         ]
         actions = {
             update-props = {
@@ -223,7 +247,8 @@ After=pipewire.service wireplumber.service
 PartOf=pipewire.service
 
 [Service]
-ExecStart=/bin/sh -c "exec pw-cat --playback --raw --format=s16 --rate=48000 --channels=2 -P '{ node.name = pipewired-hdmi-keepalive }' - < /dev/zero"
+# PipeWire before 1.4 has no --raw: there, "-" alone means raw samples.
+ExecStart=/bin/sh -c "raw=; pw-cat --help | grep -q -e --raw && raw=--raw; exec pw-cat --playback $$raw --format=s16 --rate=48000 --channels=2 -P '{ node.name = pipewired-hdmi-keepalive }' - < /dev/zero"
 Restart=always
 RestartSec=2
 `,
@@ -250,4 +275,4 @@ const MANAGED_HEADER =
 
 const TWEAK_UNITS = TWEAKS.flatMap((t) => t.units || []);
 
-module.exports = { SETTINGS, TWEAKS, TWEAK_UNITS, MANAGED_DROPIN, MANAGED_HEADER, RATES, QUANTA };
+module.exports = { SETTINGS, TWEAKS, TWEAK_UNITS, MANAGED_DROPIN, MANAGED_HEADER, RATES, QUANTA, readValue };

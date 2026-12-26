@@ -20,6 +20,14 @@ export function emit(what) {
 
 export async function loadState() {
   store.state = await api.getState();
+  // Changes that are already so on disk (after an undo, say) aren't pending any more.
+  for (const [id, v] of Object.entries(store.pending.settings)) {
+    if (isCurrent(setting(id), v)) delete store.pending.settings[id];
+  }
+  for (const [id, v] of Object.entries(store.pending.tweaks)) {
+    const t = tweak(id);
+    if (v === t.enabled && !(v && t.outdated)) delete store.pending.tweaks[id];
+  }
   emit('state');
 }
 
@@ -56,6 +64,16 @@ export function shownValue(id) {
   }
   return s.value;
 }
+/**
+ * The rates PipeWire may switch between. While nobody has set that list, it's just the main rate,
+ * whatever that is.
+ */
+export function shownRates() {
+  const s = setting('allowedRates');
+  const pending = store.pending.settings.allowedRates;
+  const set = pending === undefined ? s.source : pending === null ? s.systemDefined : true;
+  return set ? shownValue('allowedRates') : [shownValue('rate')];
+}
 export function shownTweak(id) {
   const t = tweak(id);
   if (Object.prototype.hasOwnProperty.call(store.pending.tweaks, id)) return store.pending.tweaks[id];
@@ -64,10 +82,13 @@ export function shownTweak(id) {
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+/** Whether `value` (null: reset) is what's configured already. */
+function isCurrent(s, value) {
+  return value === null ? !s.userDefined : same(value, s.value);
+}
+
 export function setPendingSetting(id, value) {
-  const s = setting(id);
-  if (value !== null && same(value, s.value)) delete store.pending.settings[id];
-  else if (value === null && !s.userDefined) delete store.pending.settings[id];
+  if (isCurrent(setting(id), value)) delete store.pending.settings[id];
   else store.pending.settings[id] = value;
   emit('pending');
 }
@@ -75,6 +96,11 @@ export function setPendingTweak(id, value) {
   const t = tweak(id);
   if (value === t.enabled) delete store.pending.tweaks[id];
   else store.pending.tweaks[id] = value;
+  emit('pending');
+}
+/** Rewrite a tweak's files as this version of Pipewired has them. */
+export function updateTweak(id) {
+  store.pending.tweaks[id] = true;
   emit('pending');
 }
 export function pendingCount() {

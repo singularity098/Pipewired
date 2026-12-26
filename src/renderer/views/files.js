@@ -8,6 +8,13 @@ const api = window.pipewired;
 let selected = null;
 let draft = null; // { path, text, original }
 
+export function select(path) {
+  selected = path;
+}
+export function hasUnsavedEdits() {
+  return !!draft && draft.text !== draft.original;
+}
+
 function escapeHtml(s) {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
@@ -64,9 +71,7 @@ function makeEditor({ text, readOnly, onInput }) {
   ta.addEventListener('keydown', (e) => {
     if (e.key === 'Tab' && !readOnly) {
       e.preventDefault();
-      const s = ta.selectionStart;
-      ta.setRangeText('    ', s, ta.selectionEnd, 'end');
-      ta.dispatchEvent(new Event('input'));
+      document.execCommand('insertText', false, '    '); // unlike setRangeText, Ctrl+Z can undo it
     }
   });
   paint();
@@ -137,11 +142,10 @@ export function render(root) {
   }
 
   async function open(f) {
-    if (draft && draft.text !== draft.original && draft.path !== f.path) {
+    if (hasUnsavedEdits() && draft.path !== f.path) {
       const ok = await confirmDialog({ title: 'Discard unsaved edits?', message: `Your edits to ${draft.path.split('/').pop()} haven't been saved.`, confirmLabel: 'Discard', danger: true });
       if (!ok) return;
     }
-    selected = f.path;
     let text;
     try {
       text = await api.readFile(f.path);
@@ -149,7 +153,13 @@ export function render(root) {
       toast(err.message, { kind: 'error' });
       return;
     }
-    if (!draft || draft.path !== f.path || draft.original !== text) draft = { path: f.path, text, original: text };
+    selected = f.path;
+    if (hasUnsavedEdits() && draft.path === f.path && draft.original !== text) {
+      const discard = await confirmDialog({ title: 'File changed on disk', message: `${f.name} was changed since you started editing it. Discard your edits and load the new version, or keep them? You'll see the differences before anything is saved.`, cancelLabel: 'Keep my edits', confirmLabel: 'Discard edits', danger: true });
+      if (discard) draft = null;
+      else draft.original = text;
+    }
+    if (!hasUnsavedEdits() || draft.path !== f.path) draft = { path: f.path, text, original: text };
     showEditor(f);
     refreshList();
   }
@@ -161,11 +171,13 @@ export function render(root) {
     const saveBtn = h('button', { class: 'btn btn-primary btn-sm', onclick: save, disabled: true }, icon('check', 15), 'Review & save');
     const revertBtn = h('button', { class: 'btn btn-ghost btn-sm', onclick: revert, disabled: true }, icon('undo', 15), 'Revert');
 
+    // The text box turns Windows line ends into plain ones: put them back.
+    const crlf = draft.original.includes('\r\n');
     const editor = makeEditor({
       text: draft.text,
       readOnly: !writable,
       onInput: (t) => {
-        draft.text = t;
+        draft.text = crlf ? t.replace(/\n/g, '\r\n') : t;
         update();
       },
     });
@@ -177,7 +189,7 @@ export function render(root) {
       revertBtn.disabled = !dirty;
       clearTimeout(vTimer);
       vTimer = setTimeout(validate, 200);
-      listBox.querySelectorAll('.file-item.active .dirty-dot').forEach((d) => d.remove());
+      listBox.querySelectorAll('.dirty-dot').forEach((d) => d.remove());
       if (dirty) {
         const act = listBox.querySelector('.file-item.active');
         if (act && !act.querySelector('.dirty-dot')) act.appendChild(h('span', { class: 'dirty-dot' }));
@@ -262,9 +274,23 @@ export function render(root) {
     const f = selected && files.find((x) => x.path === selected);
     if (f) open(f);
   });
-  return {
-    onState() {
-      refreshList();
-    },
-  };
+  function openPath(path) {
+    const f = files.find((x) => x.path === path);
+    if (f) return open(f);
+  }
+
+  /** Files were written or removed (applied, restored, undone): show them as they are now. */
+  async function onState() {
+    await refreshList();
+    const f = files.find((x) => x.path === selected);
+    if (f && draft) {
+      const text = await api.readFile(f.path).catch(() => null);
+      if (draft && text !== draft.original) open(f);
+    } else if (!f && !hasUnsavedEdits()) {
+      selected = null;
+      draft = null;
+      fill(pane, placeholder());
+    }
+  }
+  return { onState, openPath };
 }

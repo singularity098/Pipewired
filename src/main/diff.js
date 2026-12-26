@@ -9,6 +9,9 @@ function splitLines(text) {
 }
 
 function diffLines(beforeText, afterText, context = 3) {
+  if (Buffer.isBuffer(beforeText) || Buffer.isBuffer(afterText)) {
+    return { lines: [{ t: '@', text: 'Not a text file' }], added: 0, removed: 0 };
+  }
   const a = splitLines(beforeText);
   const b = splitLines(afterText);
 

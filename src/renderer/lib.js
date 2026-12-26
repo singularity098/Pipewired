@@ -137,21 +137,25 @@ export function toast(message, { kind = 'info', action, timeout = 6000 } = {}) {
 
 export function modal({ title, subtitle, body, footer, wide = false, onClose }) {
   const root = document.getElementById('modal-root');
+  const before = document.activeElement;
   const close = () => {
+    if (overlay.classList.contains('leaving')) return;
     overlay.classList.add('leaving');
     setTimeout(() => overlay.remove(), 180);
     document.removeEventListener('keydown', onKey);
+    if (before && before.isConnected) before.focus({ preventScroll: true });
     if (onClose) onClose();
   };
   const onKey = (e) => {
-    if (e.key === 'Escape' && !overlay.dataset.busy) close();
+    const top = [...root.children].filter((o) => !o.classList.contains('leaving')).pop();
+    if (e.key === 'Escape' && top === overlay && !overlay.dataset.busy) close();
   };
   const overlay = h(
     'div',
     { class: 'overlay', onmousedown: (e) => { if (e.target === overlay && !overlay.dataset.busy) close(); } },
     h(
       'div',
-      { class: `modal ${wide ? 'modal-wide' : ''}`, role: 'dialog' },
+      { class: `modal ${wide ? 'modal-wide' : ''}`, role: 'dialog', 'aria-modal': 'true', tabindex: -1 },
       h(
         'header',
         { class: 'modal-head' },
@@ -164,10 +168,12 @@ export function modal({ title, subtitle, body, footer, wide = false, onClose }) 
   );
   document.addEventListener('keydown', onKey);
   root.appendChild(overlay);
+  // Or Enter would press the button that opened this once more.
+  overlay.firstElementChild.focus();
   return { close, overlay, setBusy: (b) => { if (b) overlay.dataset.busy = '1'; else delete overlay.dataset.busy; } };
 }
 
-export function confirmDialog({ title, message, confirmLabel = 'OK', danger = false }) {
+export function confirmDialog({ title, message, confirmLabel = 'OK', cancelLabel = 'Cancel', danger = false }) {
   return new Promise((resolve) => {
     let done = false;
     const finish = (v) => {
@@ -180,7 +186,7 @@ export function confirmDialog({ title, message, confirmLabel = 'OK', danger = fa
       title,
       body: h('p', { class: 'lead' }, message),
       footer: [
-        h('button', { class: 'btn btn-ghost', onclick: () => finish(false) }, 'Cancel'),
+        h('button', { class: 'btn btn-ghost', onclick: () => finish(false) }, cancelLabel),
         h('button', { class: `btn ${danger ? 'btn-danger' : 'btn-primary'}`, onclick: () => finish(true) }, confirmLabel),
       ],
       onClose: () => finish(false),

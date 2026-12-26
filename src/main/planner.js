@@ -13,7 +13,7 @@ const spa = require('./spa-json');
 const config = require('./config');
 const backups = require('./backups');
 const { diffLines } = require('./diff');
-const { SETTINGS, TWEAKS, MANAGED_DROPIN, MANAGED_HEADER } = require('./settings');
+const { SETTINGS, TWEAKS, MANAGED_DROPIN, MANAGED_HEADER, readValue } = require('./settings');
 
 const plans = new Map();
 
@@ -42,6 +42,11 @@ function describeSource(s) {
   return { path: s.path, scope: s.scope, kind: s.kind, managed: path.basename(s.path) === MANAGED_DROPIN || /pipewired/.test(path.basename(s.path)) };
 }
 
+/** Every definition of a setting, lowest priority first, with values as PipeWire understands them. */
+function definitionsOf(def, stack) {
+  return config.definitions(stack, def.path).map((d) => ({ ...d, value: readValue(def, d.value) }));
+}
+
 /** Current state of every setting and tweak. */
 function getState() {
   const wpMode = config.wireplumberMode();
@@ -55,7 +60,7 @@ function getState() {
   const settings = SETTINGS.map((def) => {
     const ok = available(def, wpMode);
     const stack = ok ? stackFor(def) : [];
-    const defs = config.definitions(stack, def.path);
+    const defs = definitionsOf(def, stack);
     const eff = defs[defs.length - 1] || null;
     const sysDefs = defs.filter((d) => d.source.scope === 'system');
     const systemDefault = sysDefs.length ? sysDefs[sysDefs.length - 1].value : def.default;
@@ -69,6 +74,7 @@ function getState() {
       available: ok,
       value: eff ? eff.value : def.default,
       systemDefault,
+      systemDefined: sysDefs.length > 0,
       source: describeSource(eff && eff.source),
       userDefined: defs.some((d) => d.source.scope === 'user'),
       key: def.path.join(' → '),
@@ -77,9 +83,12 @@ function getState() {
 
   const tweaks = TWEAKS.map((t) => {
     const ok = available(t, wpMode);
-    const files = tweakFiles(t).map((f) => f.path);
+    const files = tweakFiles(t);
     // Only "on" when every file is there; turning a half-installed tweak on completes it.
-    return { id: t.id, label: t.label, help: t.help, available: ok, enabled: ok && files.every((p) => fs.existsSync(p)), file: files[0], files };
+    const enabled = ok && files.every((f) => fs.existsSync(f.path));
+    // Written by an older Pipewired (or edited since): "on", with an update to offer.
+    const outdated = enabled && files.some((f) => config.readContent(f.path) !== f.content);
+    return { id: t.id, label: t.label, help: t.help, available: ok, enabled, outdated, file: files[0].path, files: files.map((f) => f.path) };
   });
 
   const brokenFiles = [];
@@ -90,16 +99,21 @@ function getState() {
   return { settings, tweaks, wireplumberMode: wpMode, brokenFiles, paths: config.paths() };
 }
 
+function needText(p, content) {
+  if (Buffer.isBuffer(content)) throw new Error(`${p} isn't UTF-8 text, so Pipewired can't edit it without damaging it.`);
+  return content;
+}
+
 class FileSet {
   constructor() {
     this.files = new Map();
   }
   read(p) {
-    return this.files.has(p) ? this.files.get(p).after : config.readText(p);
+    return this.files.has(p) ? this.files.get(p).after : config.readContent(p);
   }
   write(p, text) {
     if (!config.isWritablePath(p)) throw new Error(`Refusing to write outside user config: ${p}`);
-    if (!this.files.has(p)) this.files.set(p, { path: p, before: config.readText(p) });
+    if (!this.files.has(p)) this.files.set(p, { path: p, before: config.readContent(p) });
     this.files.get(p).after = text;
   }
   overrides() {
@@ -108,7 +122,7 @@ class FileSet {
     return o;
   }
   list() {
-    return [...this.files.values()].filter((f) => f.before !== f.after);
+    return [...this.files.values()].filter((f) => !config.sameContent(f.before, f.after));
   }
 }
 
@@ -145,7 +159,7 @@ function planChanges(changes) {
     if (!def) throw new Error(`Unknown setting ${id}`);
     if (!available(def, wpMode)) continue;
     const stack = config.loadStack(def.app, def.conf, fsSet.overrides());
-    const defs = config.definitions(stack, def.path);
+    const defs = definitionsOf(def, stack);
     const eff = defs[defs.length - 1] || null;
     const current = eff ? eff.value : def.default;
     const item = { kind: 'setting', id, label: def.label, key: def.path.join(' → '), from: current, files: [] };
@@ -155,21 +169,20 @@ function planChanges(changes) {
       if (!userDefs.length) continue;
       for (const p of new Set(userDefs.map((d) => d.source.path))) {
         const managed = path.basename(p) === MANAGED_DROPIN;
-        fsSet.write(p, spa.removeValue(fsSet.read(p), def.path, managed ? 'remove' : 'comment'));
+        fsSet.write(p, spa.removeValue(needText(p, fsSet.read(p)), def.path, managed ? 'remove' : 'comment'));
         item.files.push({ path: p, mode: managed ? 'managed' : 'in-place' });
       }
-      const after = config.effective(config.loadStack(def.app, def.conf, fsSet.overrides()), def.path);
+      const after = definitionsOf(def, config.loadStack(def.app, def.conf, fsSet.overrides())).pop();
       item.to = after ? after.value : def.default;
       item.reset = true;
       items.push(item);
       continue;
     }
 
-    if (same(value, current) && eff) continue;
-    if (same(value, current) && !eff && !def.alwaysWrite) continue;
+    if (same(value, current)) continue;
 
     const target = eff && eff.source.scope === 'user' && eff.source.root ? eff.source.path : managedPath(def);
-    let text = fsSet.read(target);
+    let text = needText(target, fsSet.read(target));
     if (text === null) text = MANAGED_HEADER;
     try {
       fsSet.write(target, spa.setValue(text, def.path, value));
@@ -179,7 +192,7 @@ function planChanges(changes) {
     item.to = value;
     item.files.push({ path: target, mode: path.basename(target) === MANAGED_DROPIN ? 'managed' : 'in-place' });
 
-    const check = config.effective(config.loadStack(def.app, def.conf, fsSet.overrides()), def.path);
+    const check = definitionsOf(def, config.loadStack(def.app, def.conf, fsSet.overrides())).pop();
     if (!check || !same(check.value, value)) {
       item.warning = `Another config file (${check ? check.source.path : 'unknown'}) overrides this setting, so it may not take effect.`;
     }
@@ -193,8 +206,9 @@ function planChanges(changes) {
     const files = tweakFiles(t);
     const present = files.filter((f) => fsSet.read(f.path) !== null);
     const isOn = present.length === files.length;
-    if (enabled === isOn) continue;
-    const item = { kind: 'tweak', id, label: t.label, from: isOn, to: enabled, files: [] };
+    const update = enabled && isOn && files.some((f) => fsSet.read(f.path) !== f.content);
+    if (enabled === isOn && !update) continue;
+    const item = { kind: 'tweak', id, label: t.label, from: isOn, to: enabled, update, files: [] };
     if (enabled) {
       for (const f of files) {
         const before = fsSet.read(f.path);
@@ -224,6 +238,7 @@ function planFileEdit(p, newText) {
     if (err) throw new Error(`The file has a syntax error on line ${err.line}: ${err.message}`);
   }
   const fsSet = new FileSet();
+  needText(abs, fsSet.read(abs));
   fsSet.write(abs, newText);
   const items = fsSet.list().length
     ? [{ kind: 'file', label: `Edit ${path.basename(abs)}`, files: [{ path: abs, mode: 'in-place' }] }]
@@ -250,17 +265,27 @@ function planRestore(id) {
   return store(items, changes, { reason: `Before restoring snapshot from ${manifest.created}` });
 }
 
-function writeAtomic(p, text) {
+function writeAtomic(p, content) {
   fs.mkdirSync(path.dirname(p), { recursive: true });
   const tmp = `${p}.pipewired-tmp-${process.pid}`;
-  fs.writeFileSync(tmp, text);
   try {
-    const st = fs.statSync(p);
-    fs.chmodSync(tmp, st.mode);
-  } catch {
-    /* new file */
+    fs.writeFileSync(tmp, content);
+    try {
+      const st = fs.statSync(p);
+      fs.chmodSync(tmp, st.mode);
+    } catch {
+      /* new file */
+    }
+    fs.renameSync(tmp, p);
+  } catch (err) {
+    fs.rmSync(tmp, { force: true });
+    throw err;
   }
-  fs.renameSync(tmp, p);
+}
+
+function put(p, content) {
+  if (content === null) fs.rmSync(p, { force: true });
+  else writeAtomic(p, content);
 }
 
 /** Apply a reviewed plan. Takes a snapshot first; returns { backup }. */
@@ -269,15 +294,27 @@ function applyPlan(token) {
   if (!plan) throw new Error('This change list has expired. Please review the changes again.');
   for (const f of plan.files) {
     if (!config.isWritablePath(f.path)) throw new Error(`Refusing to write outside user config: ${f.path}`);
-    const now = config.readText(f.path);
-    if (now !== f.before) {
+    if (!config.sameContent(config.readContent(f.path), f.before)) {
       throw new Error(`${f.path} was changed by something else since you reviewed it. Please review again.`);
     }
   }
   const backup = plan.files.length ? backups.create(plan.meta.reason) : null;
-  for (const f of plan.files) {
-    if (f.after === null) fs.rmSync(f.path, { force: true });
-    else writeAtomic(f.path, f.after);
+  const done = [];
+  try {
+    for (const f of plan.files) {
+      put(f.path, f.after);
+      done.push(f);
+    }
+  } catch (err) {
+    // All or nothing: put back what was already written.
+    for (const f of done.reverse()) {
+      try {
+        put(f.path, f.before);
+      } catch {
+        /* it's in the backup */
+      }
+    }
+    throw new Error(`Nothing was changed: ${err.message}`);
   }
   plans.delete(token);
   return { backup, changed: plan.files.map((f) => f.path) };

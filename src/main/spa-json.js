@@ -6,7 +6,11 @@
  *   - the top level is an implicit object (no braces)
  *   - keys may be unquoted, `=` or `:` between key and value is optional
  *   - commas are optional, `#` starts a comment that runs to the end of the line
- *   - values may be bare words (`true`, `48000`, `alsa_output.*`)
+ *   - values may be bare words (`true`, `48000`, `alsa_output.*`), but only printable ASCII
+ *     without `:`, `=`, `#` or `\`; anything else needs quotes
+ *
+ * It accepts and rejects what PipeWire's own parser does (spa/utils/json-core.h), so a file that
+ * looks fine here isn't refused by PipeWire.
  *
  * The parser keeps source offsets for every node, so edits only touch the exact text that
  * changes. Everything else (comments, alignment, blank lines) is left byte-for-byte intact.
@@ -34,8 +38,9 @@ function lineCol(src, pos) {
 }
 
 const WS = new Set([' ', '\t', '\r', '\n', ',']);
-const KEY_END = new Set([' ', '\t', '\r', '\n', ',', ':', '=', '{', '}', '[', ']', '"', '#']);
-const VALUE_END = new Set([' ', '\t', '\r', '\n', ',', '=', '{', '}', '[', ']', '"']);
+// What ends an unquoted word, for keys and values alike.
+const BARE_END = new Set([' ', '\t', '\r', '\n', ',', ':', '=', '}', ']', '"', '#']);
+const ESCAPES = { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', '"': '"', '\\': '\\', '/': '/', u: 'u' };
 
 function parse(src) {
   let i = 0;
@@ -62,7 +67,9 @@ function parse(src) {
       if (c === '\\') {
         const e = src[i + 1];
         if (e === undefined) break;
-        const map = { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', '"': '"', '\\': '\\', '/': '/' };
+        if (!Object.prototype.hasOwnProperty.call(ESCAPES, e)) {
+          throw new SpaJsonError(`Invalid escape '\\${e}' (for a backslash, write '\\\\')`, src, i);
+        }
         if (e === 'u') {
           const hex = src.slice(i + 2, i + 6);
           if (/^[0-9a-fA-F]{4}$/.test(hex)) {
@@ -71,7 +78,7 @@ function parse(src) {
             continue;
           }
         }
-        out += map[e] !== undefined ? map[e] : e;
+        out += ESCAPES[e];
         i += 2;
         continue;
       }
@@ -79,16 +86,22 @@ function parse(src) {
         i++;
         return { type: 'string', start, end: i, value: out };
       }
+      if (c === '\n' || c === '\r') break;
+      if (c < ' ') throw new SpaJsonError('Tabs and control characters are not allowed in quotes (write \\t for a tab)', src, i);
       out += c;
       i++;
     }
     throw new SpaJsonError('Unterminated string', src, start);
   }
 
-  function parseBare(endSet) {
+  function parseBare() {
     const start = i;
-    while (i < n && !endSet.has(src[i])) {
-      // A `#` only starts a comment at a token boundary, but treat `#` after whitespace as comment.
+    while (i < n && !BARE_END.has(src[i])) {
+      const c = src[i];
+      if (c === '{' || c === '[') throw new SpaJsonError(`Missing space or '=' before '${c}'`, src, i);
+      if (c === '\\' || c < ' ' || c > '~') {
+        throw new SpaJsonError(`'${String.fromCodePoint(src.codePointAt(i))}' is only allowed inside quotes`, src, i);
+      }
       i++;
     }
     if (i === start) throw new SpaJsonError(`Unexpected character '${src[i]}'`, src, i);
@@ -100,7 +113,7 @@ function parse(src) {
       const s = parseString();
       return { key: s.value, keyStart: s.start, keyEnd: s.end };
     }
-    const b = parseBare(KEY_END);
+    const b = parseBare();
     return { key: b.raw, keyStart: b.start, keyEnd: b.end };
   }
 
@@ -125,9 +138,7 @@ function parse(src) {
       if (c === '{' || c === '[') throw new SpaJsonError(`Expected a key but found '${c}'`, src, i);
       const k = parseKey();
       // separator
-      while (i < n && (src[i] === ' ' || src[i] === '\t' || src[i] === '\r' || src[i] === '\n')) i++;
-      if (src[i] === '=' || src[i] === ':') i++;
-      skip();
+      for (skip(); src[i] === '=' || src[i] === ':'; skip()) i++;
       if (i >= n || src[i] === '}') {
         throw new SpaJsonError(`Missing value for key '${k.key}'`, src, k.keyStart);
       }
@@ -149,7 +160,7 @@ function parse(src) {
         return node;
       }
       if (src[i] === '}') throw new SpaJsonError("Unexpected '}' inside list", src, i);
-      if (src[i] === '=' || src[i] === ':') { i++; continue; }
+      if (src[i] === '=' || src[i] === ':') throw new SpaJsonError(`Unexpected '${src[i]}' inside list`, src, i);
       node.items.push(parseValue());
     }
   }
@@ -163,7 +174,11 @@ function parse(src) {
     }
     if (c === '[') return parseArray();
     if (c === '"') return parseString();
-    return parseBare(VALUE_END);
+    const b = parseBare();
+    if (src[i] === ':' || src[i] === '=') {
+      throw new SpaJsonError(`A value containing '${src[i]}' needs quotes`, src, b.start);
+    }
+    return b;
   }
 
   skip();
@@ -367,8 +382,7 @@ function insertEntry(src, obj, key, value, step) {
       // Inline object `{ a = 1 }` — keep it inline unless the value is multi-line.
       if (!text.includes('\n')) {
         const before = src.slice(0, obj.close).replace(/[ \t]*$/, '');
-        const sep = before.endsWith('{') ? ' ' : ' ';
-        return `${before}${sep}${text} ${src.slice(obj.close)}`;
+        return `${before} ${text} ${src.slice(obj.close)}`;
       }
       const closeIndent = lineIndent(src, obj.open);
       const before = src.slice(0, obj.close).replace(/[ \t]*$/, '');
@@ -426,7 +440,9 @@ function setValue(src, path, value) {
   const e = lastEntry(obj, key);
   if (e) {
     const indent = lineIndent(src, e.keyStart);
-    return splice(src, e.value.start, e.value.end, serialize(value, indent, step));
+    // `44100# note`: older PipeWire versions only see the comment after a space.
+    const gap = src[e.value.end] === '#' ? ' ' : '';
+    return splice(src, e.value.start, e.value.end, serialize(value, indent, step) + gap);
   }
   const c = findCommentedEntry(src, obj, key);
   if (c) {
@@ -449,17 +465,14 @@ function removeValue(src, path, mode = 'remove') {
     const ind = indentBefore(out, e.keyStart);
     const eol = lineEnd(out, e.value.end);
     const rest = out.slice(e.value.end, eol);
-    const ownsLines = ind !== null && /^[ \t,]*(#.*)?$/.test(rest);
+    const ownsLines = ind !== null && /^[ \t\r,]*(#[^]*)?$/.test(rest);
     if (mode === 'comment') {
       if (ownsLines) {
         const ls = lineStart(out, e.keyStart);
         const block = out.slice(ls, eol);
         const commented = block
           .split('\n')
-          .map((l) => {
-            const m = /^([ \t]*)(.*)$/.exec(l);
-            return `${m[1]}#${m[2]}`;
-          })
+          .map((l) => l.replace(/^[ \t]*/, '$&#'))
           .join('\n');
         out = splice(out, ls, eol, commented);
       } else {

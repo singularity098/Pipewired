@@ -1,11 +1,11 @@
 import { h, fill, icon } from '../lib.js';
-import { store, shownTweak, shownValue, setPendingTweak, setPendingSetting } from '../store.js';
+import { store, shownTweak, shownValue, setPendingTweak, updateTweak, setPendingSetting } from '../store.js';
 import { sourceLine } from './audio.js';
 
-function toggle(on, onchange, disabled) {
+function toggle(key, on, onchange, disabled) {
   return h(
     'button',
-    { class: `toggle ${on ? 'on' : ''}`, role: 'switch', 'aria-checked': on ? 'true' : 'false', disabled, onclick: () => onchange(!on) },
+    { class: `toggle ${on ? 'on' : ''}`, role: 'switch', 'aria-checked': on ? 'true' : 'false', 'data-key': key, disabled, onclick: () => onchange(!on) },
     h('span', { class: 'knob' }),
   );
 }
@@ -21,8 +21,11 @@ function tweakRow(t) {
       { class: 'option-main' },
       h('div', { class: 'option-title' }, t.label, pending ? h('span', { class: 'tag tag-pending' }, 'unsaved') : null),
       h('p', { class: 'muted' }, t.help),
+      t.outdated && !pending
+        ? h('div', { class: 'note-line' }, icon('info', 14), 'Its files differ from what this version of Pipewired installs.', h('button', { class: 'link-btn', onclick: () => updateTweak(t.id) }, 'Update'))
+        : null,
     ),
-    toggle(on, (v) => setPendingTweak(t.id, v), !t.available),
+    toggle(t.id, on, (v) => setPendingTweak(t.id, v), !t.available),
   );
 }
 
@@ -32,7 +35,7 @@ function settingRow(s) {
     'div',
     { class: `option ${s.available ? '' : 'disabled'}` },
     h('div', { class: 'option-main' }, h('div', { class: 'option-title' }, s.label), h('p', { class: 'muted' }, s.help), s.available ? sourceLine(s) : null),
-    toggle(on, (v) => setPendingSetting(s.id, v), !s.available),
+    toggle(s.id, on, (v) => setPendingSetting(s.id, v), !s.available),
   );
 }
 

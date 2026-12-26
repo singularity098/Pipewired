@@ -34,9 +34,9 @@ function itemRow(item) {
     change = h(
       'div',
       { class: 'change-values' },
-      h('span', { class: 'val val-old' }, item.from ? 'On' : 'Off'),
-      icon('chevron', 14),
+      item.update ? null : [h('span', { class: 'val val-old' }, item.from ? 'On' : 'Off'), icon('chevron', 14)],
       h('span', { class: 'val val-new' }, item.to ? 'On' : 'Off'),
+      item.update ? h('span', { class: 'tag' }, 'files updated') : null,
     );
   }
   const kindIcon = { setting: 'sliders', tweak: 'spark', file: 'file', restore: 'undo' }[item.kind] || 'info';
@@ -86,11 +86,24 @@ export function diffView(file) {
   );
 }
 
+let reviewing = false;
+
 /**
- * Show a plan for review. Resolves true when applied.
+ * Show a plan for review. Resolves true when applied. One at a time: a second one, from a double
+ * click, resolves false at once.
  * opts: { title, onApplied }
  */
-export function reviewPlan(plan, opts = {}) {
+export async function reviewPlan(plan, opts = {}) {
+  if (reviewing) return false;
+  reviewing = true;
+  try {
+    return await showReview(plan, opts);
+  } finally {
+    reviewing = false;
+  }
+}
+
+function showReview(plan, opts) {
   return new Promise((resolve) => {
     if (!plan.items.length && !plan.files.length) {
       toast('Nothing to change — everything already matches.', { kind: 'info' });
@@ -174,6 +187,10 @@ export function reviewPlan(plan, opts = {}) {
 }
 
 export async function undo(backupId) {
+  if (reviewing) {
+    toast('Finish or cancel the open review first. You can also undo from Backups.');
+    return;
+  }
   try {
     const plan = await api.planRestore(backupId);
     await reviewPlan(plan, { title: 'Undo changes' });

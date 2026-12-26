@@ -1,4 +1,4 @@
-# Builds the Arch package from a release tarball.
+# Repackages a release's Arch package, for makepkg and the AUR.
 pkgname=pipewired
 pkgver=0.1.0
 pkgrel=1
@@ -8,13 +8,10 @@ url='https://github.com/singularity098/pipewired'
 license=('MIT')
 depends=('electron' 'pipewire')
 optdepends=('wireplumber: Bluetooth options and fixes')
-source=("$url/releases/download/v$pkgver/Pipewired-$pkgver-linux-any.tar.gz")
+source=("$url/releases/download/v$pkgver/Pipewired-$pkgver-linux-any.pkg.tar.zst")
 sha256sums=('SKIP')
 
 package() {
-  cd "Pipewired-$pkgver-linux-any"
-  install -Dm755 pipewired "$pkgdir/usr/bin/pipewired"
-  install -Dm644 resources/app.asar "$pkgdir/usr/lib/pipewired/app.asar"
-  install -Dm644 pipewired.desktop "$pkgdir/usr/share/applications/pipewired.desktop"
-  install -Dm644 pipewired.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/pipewired.png"
+  cp -a "$srcdir/usr" "$pkgdir/"
+  install -Dm644 "$pkgdir/usr/share/doc/pipewired/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

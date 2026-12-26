@@ -1,5 +1,5 @@
 import { h, fill, icon, fmtRate, fmtMs, shortPath } from '../lib.js';
-import { store, setting, shownValue, setPendingSetting, loadStatus } from '../store.js';
+import { store, setting, shownValue, shownRates, setPendingSetting, loadStatus } from '../store.js';
 
 const PRESETS = [
   { q: 128, label: 'Ultra low', hint: 'Pro audio, fast PC' },
@@ -33,9 +33,10 @@ export function sourceLine(s) {
 
 function statusHero() {
   const st = store.status;
-  const running = st && st.services && st.services.pipewire === 'active';
   const live = st && st.live;
-  const unknown = !st || (st.services && st.services.pipewire === 'unknown' && !live);
+  // It answers, or systemd says so: not every system runs it as a systemd service.
+  const running = live || (st && st.services && st.services.pipewire === 'active');
+  const unknown = !st || (st.services && st.services.pipewire === 'unknown');
   const pill = running
     ? h('span', { class: 'pill pill-ok' }, h('span', { class: 'dot' }), 'PipeWire is running')
     : unknown
@@ -89,7 +90,7 @@ function rateCard() {
       s.options.map((r) =>
         h(
           'button',
-          { class: `seg ${r === cur ? 'active' : ''}`, onclick: () => setPendingSetting('rate', r) },
+          { class: `seg ${r === cur ? 'active' : ''}`, 'data-key': `rate-${r}`, onclick: () => setPendingSetting('rate', r) },
           h('span', { class: 'seg-main' }, fmtRate(r)),
           h('span', { class: 'seg-sub' }, r === 44100 ? 'CD' : r === 48000 ? 'Standard' : r === 96000 ? 'Hi-Res' : r === 192000 ? 'Studio' : ''),
         ),
@@ -103,16 +104,24 @@ function rateCard() {
 
 function rateWarning() {
   const rate = shownValue('rate');
-  const allowed = shownValue('allowedRates');
-  if (Array.isArray(allowed) && allowed.length && !allowed.includes(rate)) {
-    return h(
-      'div',
-      { class: 'inline-warn' },
-      icon('alert', 15),
-      h('span', null, `${fmtRate(rate)} isn't in your allowed sample rates. `),
-      h('button', { class: 'link-btn', onclick: () => setPendingSetting('allowedRates', [...allowed, rate].sort((a, b) => a - b)) }, 'Add it'),
-    );
-  }
+  const allowed = shownRates();
+  if (allowed.includes(rate)) return null;
+  return inlineWarning(`${fmtRate(rate)} isn't in your allowed sample rates. `, 'Add it', () =>
+    setPendingSetting('allowedRates', [...allowed, rate].sort((a, b) => a - b)),
+  );
+}
+
+function inlineWarning(text, action, run) {
+  return h('div', { class: 'inline-warn' }, icon('alert', 15), h('span', null, text), h('button', { class: 'link-btn', onclick: run }, action));
+}
+
+/** PipeWire silently keeps the buffer size between the minimum and maximum. */
+function quantumWarning() {
+  const q = shownValue('quantum');
+  const max = shownValue('maxQuantum');
+  const min = shownValue('minQuantum');
+  if (q > max) return inlineWarning(`PipeWire will use ${max}, your maximum buffer size. `, `Raise it to ${q}`, () => setPendingSetting('maxQuantum', q));
+  if (q < min) return inlineWarning(`PipeWire will use ${min}, your minimum buffer size. `, `Lower it to ${q}`, () => setPendingSetting('minQuantum', q));
   return null;
 }
 
@@ -134,6 +143,8 @@ function quantumCard() {
     step: 1,
     value: idx,
     class: 'slider',
+    'data-key': 'quantum',
+    'aria-label': s.label,
     oninput: (e) => {
       const q = opts[Number(e.target.value)];
       readoutNum.textContent = String(q);
@@ -166,20 +177,21 @@ function quantumCard() {
       PRESETS.map((p) =>
         h(
           'button',
-          { class: `preset ${p.q === cur ? 'active' : ''}`, onclick: () => setPendingSetting('quantum', p.q) },
+          { class: `preset ${p.q === cur ? 'active' : ''}`, 'data-key': `preset-${p.q}`, onclick: () => setPendingSetting('quantum', p.q) },
           h('span', { class: 'preset-label' }, p.label),
           h('span', { class: 'preset-hint' }, `${p.q} · ${fmtMs(p.q, rate)}`),
           h('span', { class: 'preset-desc' }, p.hint),
         ),
       ),
     ),
+    quantumWarning(),
     sourceLine(s),
   );
 }
 
 function advancedCard() {
   const allowed = setting('allowedRates');
-  const curAllowed = shownValue('allowedRates') || [];
+  const curAllowed = shownRates();
   const toggleRate = (r) => {
     const set = new Set(curAllowed);
     if (set.has(r)) set.delete(r);
@@ -200,7 +212,7 @@ function advancedCard() {
         { class: 'select-wrap' },
         h(
           'select',
-          { onchange: (e) => setPendingSetting(id, Number(e.target.value)) },
+          { 'data-key': id, onchange: (e) => setPendingSetting(id, Number(e.target.value)) },
           options.map((o) => h('option', { value: o, selected: o === cur }, `${o} samples`)),
         ),
       ),
@@ -220,7 +232,7 @@ function advancedCard() {
         'div',
         { class: 'field' },
         h('label', null, allowed.label),
-        h('div', { class: 'chips' }, allowed.options.map((r) => h('button', { class: `chip ${curAllowed.includes(r) ? 'on' : ''}`, onclick: () => toggleRate(r) }, curAllowed.includes(r) ? icon('check', 14) : null, fmtRate(r)))),
+        h('div', { class: 'chips' }, allowed.options.map((r) => h('button', { class: `chip ${curAllowed.includes(r) ? 'on' : ''}`, 'data-key': `allowed-${r}`, onclick: () => toggleRate(r) }, curAllowed.includes(r) ? icon('check', 14) : null, fmtRate(r)))),
         h('p', { class: 'muted small' }, allowed.help),
         sourceLine(allowed),
       ),

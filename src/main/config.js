@@ -4,14 +4,16 @@
  *
  * PipeWire loads `<name>.conf` from the first of these that exists:
  *   $XDG_CONFIG_HOME/pipewire, /etc/pipewire, /usr/share/pipewire
- * and then every `<name>.conf.d/*.conf` drop-in from all three directories, sorted by file
- * name (a drop-in in a higher-priority directory replaces one with the same name).
- * Later definitions override earlier ones. WirePlumber 0.5+ works the same way.
+ * and then every `<name>.conf.d/*.conf` drop-in, one directory after the other: all of
+ * /usr/share's, then all of /etc's, then the user's, each sorted by file name (a drop-in in a
+ * higher-priority directory replaces one with the same name). Later definitions override
+ * earlier ones, so the user's drop-ins always win. WirePlumber 0.5+ works the same way.
  */
 
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { isUtf8 } = require('buffer');
 const spa = require('./spa-json');
 
 function env(name) {
@@ -53,6 +55,32 @@ function readText(p) {
   }
 }
 
+/** A file's exact content: its text, or the bytes (a Buffer) when that isn't UTF-8. null if unreadable. */
+function readContent(p) {
+  let buf;
+  try {
+    buf = fs.readFileSync(p);
+  } catch {
+    return null;
+  }
+  return isUtf8(buf) ? buf.toString('utf8') : buf;
+}
+
+function sameContent(a, b) {
+  return a === b || (Buffer.isBuffer(a) && Buffer.isBuffer(b) && a.equals(b));
+}
+
+/** True for a directory, or a link to one named like a drop-in folder (dotfile managers make these). */
+function isConfigDir(dirent, p) {
+  if (dirent.isDirectory()) return true;
+  if (!dirent.isSymbolicLink() || !dirent.name.endsWith('.d')) return false;
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 function listConf(dir) {
   try {
     return fs
@@ -85,22 +113,22 @@ function loadStack(app, confName, overrides = {}) {
     }
   }
 
-  const dropins = new Map();
+  const dropins = new Map(); // keeps insertion order
   for (const dir of dirs.slice().reverse()) { // low → high so higher priority replaces
     const d = path.join(dir, `${confName}.d`);
     const names = new Set(listConf(d));
     for (const p of Object.keys(overrides)) {
       if (path.dirname(p) === d && p.endsWith('.conf')) names.add(path.basename(p));
     }
-    for (const name of names) {
+    for (const name of [...names].sort()) {
       const p = path.join(d, name);
       const text = read(p);
       if (text === null || text === undefined) continue;
+      dropins.delete(name); // so it moves to this directory's place in the order
       dropins.set(name, { path: p, scope: scopeOf(dir), kind: 'dropin', text });
     }
   }
-  const sortedNames = [...dropins.keys()].sort();
-  for (const n of sortedNames) sources.push(dropins.get(n));
+  sources.push(...dropins.values());
 
   for (const s of sources) {
     try {
@@ -125,11 +153,6 @@ function definitions(stack, keyPath) {
   return out;
 }
 
-function effective(stack, keyPath) {
-  const d = definitions(stack, keyPath);
-  return d.length ? d[d.length - 1] : null;
-}
-
 /** Every config file Pipewired knows about, for the file browser. */
 function listAllFiles() {
   const P = paths();
@@ -143,7 +166,7 @@ function listAllFiles() {
     }
     for (const e of ents) {
       const p = path.join(dir, e.name);
-      if (e.isDirectory()) {
+      if (isConfigDir(e, p)) {
         if (depth < 3) walk(p, app, scope, depth + 1);
       } else if (e.isFile() || e.isSymbolicLink()) {
         if (!/\.(conf|lua)$/.test(e.name)) continue;
@@ -210,20 +233,26 @@ function isWritablePath(p) {
   return isUserConfigPath(p) || isManagedSystemdPath(p);
 }
 
-function isKnownConfigPath(p) {
-  const P = paths();
+/** Inside the system-wide config folders (or one of them): read-only for Pipewired. */
+function isSystemConfigPath(p) {
   const abs = path.resolve(p);
-  return Object.values(P.apps).some(
-    (a) => abs.startsWith(a.user + path.sep) || a.system.some((s) => abs.startsWith(s + path.sep)),
-  );
+  return Object.values(paths().apps).some((a) => a.system.some((s) => abs === s || abs.startsWith(s + path.sep)));
+}
+
+function isKnownConfigPath(p) {
+  return isUserConfigPath(p) || isSystemConfigPath(p);
 }
 
 /** 'conf' for WirePlumber ≥ 0.5 (SPA-JSON), 'lua' for 0.4, 'missing' if not found. */
 function wireplumberMode() {
   const P = paths().apps.wireplumber;
-  const dirs = [P.user, ...P.system];
-  if (dirs.some((d) => fs.existsSync(path.join(d, 'wireplumber.conf')))) return 'conf';
-  if (dirs.some((d) => fs.existsSync(path.join(d, 'main.lua')) || fs.existsSync(path.join(d, 'main.lua.d')))) return 'lua';
+  const has = (d, f) => fs.existsSync(path.join(d, f));
+  // 0.4 has a wireplumber.conf too, next to its main.lua.d. The installed files (/usr/share) say
+  // which it is; in /etc or the user's folder a main.lua.d may be left over from before an upgrade.
+  const installed = P.system.find((d) => has(d, 'wireplumber.conf'));
+  if (installed) return has(installed, 'main.lua.d') ? 'lua' : 'conf';
+  if (has(P.user, 'wireplumber.conf')) return 'conf';
+  if ([P.user, ...P.system].some((d) => has(d, 'main.lua') || has(d, 'main.lua.d'))) return 'lua';
   return 'missing';
 }
 
@@ -231,13 +260,15 @@ module.exports = {
   paths,
   loadStack,
   definitions,
-  effective,
   listAllFiles,
   isUserConfigPath,
   isManagedSystemdPath,
   managedSystemdFiles,
   isWritablePath,
+  isSystemConfigPath,
   isKnownConfigPath,
+  isConfigDir,
   wireplumberMode,
-  readText,
+  readContent,
+  sameContent,
 };
